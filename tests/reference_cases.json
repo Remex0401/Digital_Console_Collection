@@ -1,0 +1,34 @@
+[
+  {
+    "request": {"gtin": "5035224064908"},
+    "expected": {"titles": ["Need for Speed ProStreet"], "platform": "PS2", "kind": "game"}
+  },
+  {
+    "request": {"model_code": "SCPH-70004", "brand": "Sony"},
+    "expected": {"titles": ["PlayStation 2", "PS2"], "platform": "PS2", "kind": "console", "model_code": "SCPH-70004"}
+  },
+  {
+    "request": {"model_code": "CECH-2004A", "brand": "Sony"},
+    "expected": {"titles": ["PlayStation 3", "PS3"], "platform": "PS3", "kind": "console", "model_code": "CECH-2004A"}
+  },
+  {
+    "request": {"model_code": "CUH-2016B", "brand": "Sony"},
+    "expected": {"titles": ["PlayStation 4", "PS4"], "platform": "PS4", "kind": "console", "model_code": "CUH-2016B"}
+  },
+  {
+    "request": {"model_code": "CFI-1016A", "brand": "Sony"},
+    "expected": {"titles": ["PlayStation 5", "PS5"], "platform": "PS5", "kind": "console", "model_code": "CFI-1016A"}
+  },
+  {
+    "request": {"model_code": "CUH-ZEY2", "brand": "Sony"},
+    "expected": {"titles": ["PlayStation Camera", "PS Camera", "PS4 Camera"], "platform": "PS4", "kind": "accessory", "model_code": "CUH-ZEY2"}
+  },
+  {
+    "request": {"model_code": "CECHZB1E", "brand": "Sony"},
+    "expected": {"titles": ["BD Remote Control", "Blu-ray Remote", "BD Remote"], "platform": "PS3", "kind": "accessory", "model_code": "CECHZB1E"}
+  },
+  {
+    "request": {"gtin": "711719782612"},
+    "expected": {"titles": ["PlayStation VR", "PS VR", "PSVR"], "platform": "PS4", "kind": "bundle"}
+  }
+]

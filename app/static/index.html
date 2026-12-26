@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18212d">
+  <title>GameVault | Kolekcja</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="GameVault"><span class="brand-mark">GV</span><span>GameVault</span></a>
+      <nav class="header-actions" aria-label="Eksport danych">
+        <a class="quiet-link" href="/api/export.csv">Eksport CSV</a>
+        <a class="quiet-link" href="/api/backup.sqlite3">Kopia bazy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="page">
+    <div class="page-heading">
+      <div><h1>Moja kolekcja</h1><p>Gry, konsole i akcesoria w jednym miejscu.</p></div>
+      <button id="add-item" class="primary" type="button">+ Dodaj egzemplarz</button>
+    </div>
+
+    <section class="stats" aria-label="Podsumowanie kolekcji">
+      <div class="stat"><span>Posiadane</span><strong id="owned-count">—</strong></div>
+      <div class="stat"><span>Gry</span><strong id="game-count">—</strong></div>
+      <div class="stat"><span>Sprzęt i zestawy</span><strong id="hardware-count">—</strong></div>
+      <div class="stat"><span>Lista życzeń</span><strong id="wish-count">—</strong></div>
+    </section>
+
+    <div id="page-message" class="notice" role="status" hidden></div>
+    <section class="collection-panel" aria-labelledby="collection-heading">
+      <div class="collection-nav">
+        <h2 id="collection-heading">Egzemplarze</h2>
+        <div class="tabs" role="group" aria-label="Status kolekcji">
+          <button type="button" class="tab active" data-status="" aria-pressed="true">Wszystkie</button>
+          <button type="button" class="tab" data-status="owned" aria-pressed="false">Posiadane</button>
+          <button type="button" class="tab" data-status="wishlist" aria-pressed="false">Lista życzeń</button>
+        </div>
+      </div>
+      <div class="filters">
+        <label class="search-filter"><span>Szukaj nazwy</span><input id="filter-query" type="search" placeholder="np. Gran Turismo" autocomplete="off"></label>
+        <label><span>Platforma</span><select id="filter-platform"><option value="">Wszystkie platformy</option></select></label>
+        <label><span>Typ</span><select id="filter-kind"><option value="">Wszystkie typy</option><option value="game">Gry</option><option value="console">Konsole</option><option value="accessory">Akcesoria</option><option value="bundle">Zestawy</option></select></label>
+      </div>
+      <p class="result-count" id="result-count" aria-live="polite">Wczytywanie…</p>
+      <div id="collection" class="collection-grid"></div>
+      <div id="empty-state" class="empty-state" hidden>
+        <strong id="empty-title">Pusta kolekcja</strong>
+        <p id="empty-text">Dodaj pierwszą grę, konsolę lub akcesorium.</p>
+        <button id="empty-add" class="secondary" type="button">Dodaj egzemplarz</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="item-form" class="editor-form">
+      <div class="dialog-header"><div><h2 id="editor-title">Dodaj egzemplarz</h2><p id="editor-subtitle">Wybierz produkt lub uzupełnij jego dane ręcznie.</p></div><button id="close-editor" type="button" class="close-button" aria-label="Zamknij">×</button></div>
+      <div class="dialog-body">
+        <div id="form-message" class="notice" role="status" hidden></div>
+        <section id="lookup-section" class="lookup-panel">
+          <h3>Wyszukaj produkt</h3>
+          <div class="lookup-inputs">
+            <label><span>Szukaj według</span><select id="lookup-type"><option value="name">Nazwa</option><option value="gtin">EAN / UPC</option><option value="model_code">Numer modelu</option><option value="disc_code">Kod wydania</option></select></label>
+            <label><span>Identyfikator lub nazwa</span><input id="lookup-value" placeholder="np. CFI-1016A" autocomplete="off" maxlength="160"></label>
+          </div>
+          <div class="lookup-actions"><button id="lookup-local" type="button" class="secondary">Szukaj w katalogu</button><button id="lookup-online" type="button" class="secondary">Internet + AI</button></div>
+          <p class="hint">Numer seryjny pozostaw w danych egzemplarza – nie wpisuj go w wyszukiwarce.</p>
+          <div id="lookup-results" aria-live="polite" class="lookup-results"></div>
+        </section>
+
+        <div id="existing-product" class="notice positive" hidden><span>Wybrano istniejące wydanie. Dodajesz kolejny egzemplarz.</span><button id="detach-product" class="text-button" type="button">Utwórz nowe wydanie</button></div>
+        <fieldset id="product-fields">
+          <legend>Dane wydania</legend>
+          <div class="form-grid">
+            <label class="wide"><span>Nazwa produktu *</span><input name="title" required maxlength="200" placeholder="np. Need for Speed: ProStreet"></label>
+            <label><span>Typ *</span><select name="kind" required><option value="game">Gra</option><option value="console">Konsola</option><option value="accessory">Akcesorium</option><option value="bundle">Zestaw</option></select></label>
+            <label><span>Platforma</span><input name="platform" list="platforms" maxlength="160" placeholder="np. PS3" autocomplete="off"></label>
+            <datalist id="platforms"><option value="PS1"></option><option value="PS2"></option><option value="PS3"></option><option value="PS4"></option><option value="PS5"></option><option value="PSP"></option><option value="PS Vita"></option><option value="Xbox"></option><option value="Nintendo Switch"></option><option value="PC"></option></datalist>
+            <label><span>Wydanie</span><input name="edition" maxlength="160" placeholder="np. Platinum"></label>
+            <label><span>Numer modelu</span><input name="model_code" maxlength="40" placeholder="np. CECHC04"></label>
+            <label><span>Producent</span><input name="manufacturer" maxlength="160"></label>
+            <label><span>Region</span><input name="region" maxlength="160" placeholder="np. PAL EUR"></label>
+          </div>
+          <details class="advanced"><summary>Więcej danych wydania</summary><div class="form-grid">
+            <label><span>Język opakowania</span><input name="packaging_language" maxlength="160"></label>
+            <label><span>Język gry</span><input name="game_language" maxlength="160"></label>
+            <label><span>Rok wydania</span><input name="release_year" type="number" min="1950" max="2100" step="1"></label>
+            <label><span>Wydawca</span><input name="publisher" maxlength="160"></label>
+            <label><span>Fabryczna pamięć (GB)</span><input name="factory_storage_gb" type="number" min="0" max="2147483647" step="1"></label>
+          </div></details>
+          <div class="subheading"><h3>Identyfikatory produktu</h3><button id="add-identifier" type="button" class="text-button">+ Dodaj kod</button></div>
+          <div id="identifiers"></div>
+        </fieldset>
+
+        <fieldset id="item-fields">
+          <legend>Mój egzemplarz</legend>
+          <div class="form-grid">
+            <label><span>Status</span><select name="status"><option value="owned">Posiadany</option><option value="wishlist">Lista życzeń</option></select></label>
+            <label><span>Stan</span><input name="condition" list="conditions" maxlength="160" placeholder="np. Dobry"><datalist id="conditions"><option value="Nowy"></option><option value="Bardzo dobry"></option><option value="Dobry"></option><option value="Dostateczny"></option><option value="Uszkodzony"></option></datalist></label>
+            <label><span>Cena zakupu (PLN)</span><input name="purchase_price" type="number" min="0" max="21474836.47" step="0.01" inputmode="decimal"></label>
+            <label><span>Data zakupu</span><input name="purchase_date" type="date"></label>
+            <label><span>Numer seryjny (prywatny)</span><input name="serial_number" maxlength="160" autocomplete="off"></label>
+            <label><span>Kod produkcji</span><input name="production_code" maxlength="160" placeholder="np. DATE CODE"></label>
+            <label><span>Rzeczywista pamięć (GB)</span><input name="current_storage_gb" type="number" min="0" max="2147483647" step="1"></label>
+            <label class="wide"><span>Notatki</span><textarea name="notes" rows="3" maxlength="10000"></textarea></label>
+          </div>
+          <details class="advanced"><summary>Kompletność zestawu</summary><div class="form-grid completeness">
+            <label><span>Płyta / kartridż</span><select name="has_disc"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
+            <label><span>Pudełko</span><select name="has_box"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
+            <label><span>Instrukcja</span><select name="has_manual"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
+          </div></details>
+        </fieldset>
+        <section id="sources-section" hidden><h3>Źródła</h3><ul id="selected-sources" class="source-list"></ul></section>
+      </div>
+      <footer class="dialog-footer"><div class="edit-actions"><button id="delete-item" class="danger-text" type="button" hidden>Usuń</button><button id="copy-item" class="text-button" type="button" hidden>Dodaj kopię</button></div><div class="save-actions"><button id="cancel-editor" class="secondary" type="button">Anuluj</button><button id="save-item" class="primary" type="submit">Zapisz egzemplarz</button></div></footer>
+    </form>
+  </dialog>
+</body>
+</html>

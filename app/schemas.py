@@ -1,0 +1,106 @@
+"""HTTP request validation for the collection and product lookup."""
+
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator, model_validator
+
+from .identifiers import normalize_code
+from .lookup import canonical_platform
+
+
+Kind = Literal["game", "console", "accessory", "bundle"]
+Status = Literal["owned", "wishlist"]
+IdentifierType = Literal["ean13", "upc", "gtin", "disc_serial", "model_code", "manufacturer_product_code"]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+NonNegativeInt = Annotated[int, Field(ge=0, le=2_147_483_647, strict=True)]
+
+
+class InputModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ProductInput(InputModel):
+    kind: Kind
+    title: Title
+    platform: ShortText | None = None
+    edition: ShortText | None = None
+    region: ShortText | None = None
+    packaging_language: ShortText | None = None
+    game_language: ShortText | None = None
+    release_year: Annotated[int, Field(ge=1950, le=2100, strict=True)] | None = None
+    publisher: ShortText | None = None
+    manufacturer: ShortText | None = None
+    model_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] | None = None
+    factory_storage_gb: NonNegativeInt | None = None
+    igdb_id: NonNegativeInt | None = None
+
+    @field_validator("platform")
+    @classmethod
+    def normalize_platform(cls, value):
+        return canonical_platform(value) if value else None
+
+    @field_validator("model_code")
+    @classmethod
+    def normalize_model(cls, value):
+        return normalize_code(value) if value else None
+
+
+class ItemInput(InputModel):
+    status: Status = "owned"
+    has_disc: bool | None = None
+    has_box: bool | None = None
+    has_manual: bool | None = None
+    condition: ShortText | None = None
+    serial_number: ShortText | None = None
+    production_code: ShortText | None = None
+    current_storage_gb: NonNegativeInt | None = None
+    purchase_price_grosz: NonNegativeInt | None = None
+    purchase_date: date | None = None
+    notes: Annotated[str, StringConstraints(max_length=10000)] | None = None
+
+
+class IdentifierInput(InputModel):
+    type: IdentifierType
+    value: ShortText
+    source_url: HttpUrl | None = None
+    verified: bool = False
+
+
+class SourceInput(InputModel):
+    url: HttpUrl
+    title: Title | None = None
+    notes: Annotated[str, StringConstraints(max_length=2000)] | None = None
+
+
+class CreateItem(InputModel):
+    product: ProductInput | None = None
+    product_id: Annotated[int, Field(gt=0, strict=True)] | None = None
+    item: ItemInput = Field(default_factory=ItemInput)
+    identifiers: list[IdentifierInput] = Field(default_factory=list, max_length=30)
+    sources: list[SourceInput] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def check_product(self):
+        if (self.product is None) == (self.product_id is None):
+            raise ValueError("Podaj nowy produkt albo ID istniejącego produktu.")
+        if self.product_id is not None and (self.identifiers or self.sources):
+            raise ValueError("Nie nadpisuj danych istniejącego produktu podczas dodawania kopii.")
+        return self
+
+
+class EditItem(InputModel):
+    product: ProductInput | None = None
+    item: ItemInput | None = None
+    identifiers: list[IdentifierInput] | None = Field(default=None, max_length=30)
+
+
+class LookupBody(InputModel):
+    name: str = Field(default="", max_length=160)
+    platform: str = Field(default="", max_length=160)
+    brand: str = Field(default="", max_length=160)
+    gtin: str = Field(default="", max_length=14)
+    model_code: str = Field(default="", max_length=40)
+    disc_code: str = Field(default="", max_length=40)
+    online: bool = False
