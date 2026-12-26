@@ -62,8 +62,22 @@
       <div class="dialog-header"><div><h2 id="editor-title">Dodaj egzemplarz</h2><p id="editor-subtitle">Wybierz produkt lub uzupełnij jego dane ręcznie.</p></div><button id="close-editor" type="button" class="close-button" aria-label="Zamknij">×</button></div>
       <div class="dialog-body">
         <div id="form-message" class="notice" role="status" hidden></div>
+        <section id="photo-section" class="photo-panel">
+          <div class="subheading photo-heading"><h3>Dodaj ze zdjęcia</h3></div>
+          <p class="hint">Gra: przód okładki z nazwą i platformą, a przy ustalaniu wydania również kod z tyłu. Sprzęt: zrób wyraźne zdjęcie etykiety z napisem MODEL / MODEL NO. Możesz dołączyć kilka ujęć jednego przedmiotu.</p>
+          <div class="photo-actions">
+            <button id="take-photo" type="button" class="primary">Zrób zdjęcie</button>
+            <button id="choose-photos" type="button" class="secondary">Wybierz zdjęcia</button>
+            <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
+            <input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+          </div>
+          <div id="photo-list" class="photo-list" aria-label="Wybrane zdjęcia"></div>
+          <div class="photo-status"><button id="identify-photos" type="button" class="primary" disabled>Rozpoznaj zdjęcia</button><span id="photo-progress" class="hint" role="status"></span></div>
+          <p class="hint">Rozpoznawanie działa lokalnie przez Ollamę. Zdjęcia nie są wysyłane do wyszukiwarki internetowej ani automatycznie zapisywane.</p>
+          <div id="photo-evidence" class="photo-evidence" aria-live="polite"></div>
+        </section>
         <section id="lookup-section" class="lookup-panel">
-          <h3>Wyszukaj produkt</h3>
+          <h3>Wyszukaj produkt / potwierdź wydanie</h3>
           <div class="lookup-inputs">
             <label><span>Szukaj według</span><select id="lookup-type"><option value="name">Nazwa</option><option value="gtin">EAN / UPC</option><option value="model_code">Numer modelu</option><option value="disc_code">Kod wydania</option></select></label>
             <label><span>Identyfikator lub nazwa</span><input id="lookup-value" placeholder="np. CFI-1016A" autocomplete="off" maxlength="160"></label>

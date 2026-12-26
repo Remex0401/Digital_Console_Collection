@@ -10,14 +10,16 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from .db import Database
 from .lookup import LookupInput, resolve
+from .ollama import ModelOutputError
 from .schemas import CreateItem, EditItem, Kind, LookupBody, Status
+from .vision import MAX_IMAGE_BYTES, MAX_IMAGES, MAX_UPLOAD_BYTES, ImageInputError, read_vision, validate_vision
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -42,9 +44,19 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def privacy_headers(request: Request, call_next):
-        # JSON-only mutations (preflight blocks cross-origin browser writes).
+        # JSON-only mutations, except the dedicated bounded multipart photo upload.
         if request.method in ("POST", "PATCH", "PUT") and request.url.path.startswith("/api/"):
-            if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
+            content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
+            if request.method == "POST" and request.url.path == "/api/identify-image":
+                if content_type != "multipart/form-data":
+                    return Response(status_code=415)
+                try:
+                    content_length = int(request.headers.get("content-length", ""))
+                except ValueError:
+                    return Response(status_code=411)
+                if not 0 < content_length <= MAX_UPLOAD_BYTES:
+                    return Response(status_code=413)
+            elif content_type != "application/json":
                 return Response(status_code=415)
         # No cross-origin writes, including DELETE. Same-origin browser requests and CLI clients work.
         if request.method in ("POST", "PATCH", "PUT", "DELETE") and request.url.path.startswith("/api/"):
@@ -54,7 +66,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'"
+        response.headers["Content-Security-Policy"] = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -154,6 +166,30 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         if output["status"] == "unrecognized" and local:
             output["status"] = "probable"
         return output
+
+    @app.post("/api/identify-image")
+    def identify_image(images: Annotated[list[UploadFile], File(description="Zdjęcia tego samego egzemplarza")]):
+        ollama_url = os.getenv("OLLAMA_URL", "")
+        if not ollama_url:
+            raise HTTPException(503, "Nie skonfigurowano lokalnej Ollamy. Nadal możesz dodać przedmiot ręcznie.")
+        if not 1 <= len(images) <= MAX_IMAGES:
+            raise HTTPException(422, "Wybierz od jednego do czterech zdjęć.")
+        try:
+            data = [image.file.read(MAX_IMAGE_BYTES + 1) for image in images]
+            with httpx.Client(timeout=180) as client:
+                raw = read_vision(client, ollama_url, os.getenv("OLLAMA_MODEL", "qwen3-vl:8b"), data)
+            return validate_vision(raw)
+        except ImageInputError as error:
+            raise HTTPException(422, str(error)) from error
+        except (httpx.HTTPError, OSError):
+            raise HTTPException(503, "Lokalny model wizyjny nie odpowiada. Sprawdź dostępność Ollamy.") from None
+        except ModelOutputError as error:
+            raise HTTPException(502, str(error)) from None
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(502, "Model nie zwrócił prawidłowych danych. Spróbuj wyraźniejszego zdjęcia.") from None
+        finally:
+            for image in images:
+                image.file.close()
 
     @app.get("/api/export.csv")
     def export_csv():

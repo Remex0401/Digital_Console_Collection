@@ -54,6 +54,8 @@ class ResolverTests(unittest.TestCase):
                 return httpx.Response(200, json={"results": [SOURCE]})
             body = json.loads(request.content)
             self.assertFalse(body["stream"])
+            self.assertFalse(body["think"])
+            self.assertEqual(body["options"]["num_ctx"], 8192)
             self.assertNotIn(SOURCE["url"], body["messages"][1]["content"])
             return model_response(NFS)
 

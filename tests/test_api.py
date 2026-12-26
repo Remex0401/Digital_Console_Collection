@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
+
 try:
     from fastapi.testclient import TestClient
     from app.main import create_app
@@ -97,3 +99,19 @@ class APITests(unittest.TestCase):
         response = self.client.delete(f'/api/collection/{detail["item"]["id"]}', headers={"Sec-Fetch-Site": "cross-site"})
         self.assertEqual(response.status_code, 403)
         self.assertEqual(len(self.client.get("/api/collection").json()), 1)
+
+    def test_photo_returns_draft_without_saving_or_online_search(self):
+        buffer = io.BytesIO()
+        Image.new("RGB", (40, 40)).save(buffer, format="JPEG")
+        raw = {"title": "PlayStation 5", "kind": "console", "platform": "PS5", "model_code": "CFI-1016A", "model_evidence": "MODEL NO. CFI-1016A"}
+        with patch.dict(os.environ, {"OLLAMA_URL": "http://ollama.test"}), patch("app.main.read_vision", return_value=raw), patch("app.main.resolve", side_effect=AssertionError("Photo should not perform web lookup")):
+            response = self.client.post("/api/identify-image", files=[("images", ("test.jpg", buffer.getvalue(), "image/jpeg"))])
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["product"]["model_code"], "CFI-1016A")
+        self.assertEqual(self.client.get("/api/collection").json(), [])
+
+    def test_photo_errors_are_safe(self):
+        with patch.dict(os.environ, {"OLLAMA_URL": ""}):
+            response = self.client.post("/api/identify-image", files=[("images", ("fake.jpg", b"not an image", "image/jpeg"))])
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(self.client.post("/api/identify-image", json={}).status_code, 415)

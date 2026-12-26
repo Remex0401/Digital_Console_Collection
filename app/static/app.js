@@ -18,8 +18,13 @@ let existingProductId = null;
 let originalDetail = null;
 let selectedSources = [];
 let lookupController = null;
+let photoController = null;
+let photoFiles = [];
 let editorEpoch = 0;
 let saving = false;
+const MAX_PHOTOS = 4;
+const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
+const MAX_TOTAL_PHOTO_BYTES = 31 * 1024 * 1024;
 
 function node(tag, className = "", text = "") {
     const element = document.createElement(tag);
@@ -38,8 +43,12 @@ function notice(id, message = "", positive = false) {
 async function api(path, {method = "GET", body, signal} = {}) {
     const configuration = {method, signal, cache: "no-store"};
     if (body !== undefined) {
-        configuration.headers = {"Content-Type": "application/json"};
-        configuration.body = JSON.stringify(body);
+        if (body instanceof FormData) {
+            configuration.body = body;
+        } else {
+            configuration.headers = {"Content-Type": "application/json"};
+            configuration.body = JSON.stringify(body);
+        }
     }
     const response = await fetch(path, configuration);
     if (!response.ok) {
@@ -114,12 +123,14 @@ function hideEditor() {
     if (saving) return;
     editorEpoch++;
     cancelLookup();
+    clearPhotos();
     if (editor.open) editor.close();
 }
 
 function resetEditor() {
     editorEpoch++;
     cancelLookup();
+    clearPhotos();
     form.reset();
     editingId = null;
     existingProductId = null;
@@ -128,6 +139,7 @@ function resetEditor() {
     $("lookup-results").replaceChildren();
     $("identifiers").replaceChildren();
     $("lookup-section").hidden = false;
+    $("photo-section").hidden = false;
     $("existing-product").hidden = true;
     $("product-fields").disabled = false;
     $("delete-item").hidden = true;
@@ -169,6 +181,7 @@ async function openExisting(id) {
         form.elements.namedItem("purchase_price").value = detail.item.purchase_price_grosz === null ? "" : (detail.item.purchase_price_grosz / 100).toFixed(2);
         detail.identifiers.forEach(addIdentifier);
         $("lookup-section").hidden = true;
+        $("photo-section").hidden = true;
         $("editor-title").textContent = "Edytuj egzemplarz";
         $("editor-subtitle").textContent = "Dane wydania są wspólne dla wszystkich jego kopii.";
         $("save-item").textContent = "Zapisz zmiany";
@@ -284,18 +297,153 @@ function renderSources() {
 
 function selectRemote(candidate, result, request) {
     detachProduct();
-    setFormFields(productFields, {title: candidate.title, kind: candidate.kind, platform: candidate.platform, model_code: candidate.model_code, manufacturer: request.brand});
+    const previous = readFields(productFields);
+    setFormFields(productFields, {...previous, title: candidate.title, kind: candidate.kind, platform: candidate.platform || previous.platform, model_code: candidate.model_code || previous.model_code, manufacturer: request.brand || previous.manufacturer});
     selectedSources = result.sources.filter(source => candidate.source_ids.includes(source.id));
-    $("identifiers").replaceChildren();
+    const existing = Array.from($("identifiers").children, row => ({type: row.querySelector("select").value, value: row.querySelector("input").value.trim()}));
+    const addIfNew = (type, value) => {
+        if (!existing.some(identifier => identifier.type === type && identifier.value === value)) addIdentifier({type, value});
+    };
     if (request.gtin) {
-        addIdentifier({type: "gtin", value: request.gtin});
+        addIfNew("gtin", request.gtin);
     } else if (request.disc_code) {
-        addIdentifier({type: "disc_serial", value: request.disc_code});
+        addIfNew("disc_serial", request.disc_code);
     } else if (candidate.model_code) {
-        addIdentifier({type: "model_code", value: candidate.model_code});
+        addIfNew("model_code", candidate.model_code);
     }
     renderSources();
     notice("form-message", "Sprawdź dane i źródła przed zapisaniem. Wyszukiwanie nie potwierdza pełnego wydania.", true);
+}
+
+function renderPhotos() {
+    const previews = photoFiles.map((entry, index) => {
+        const preview = node("div", "photo-preview");
+        const image = document.createElement("img");
+        image.src = entry.url;
+        image.alt = `Zdjęcie ${index + 1}`;
+        const remove = node("button", "", "×");
+        remove.type = "button";
+        remove.setAttribute("aria-label", `Usuń zdjęcie ${index + 1}`);
+        remove.disabled = Boolean(photoController);
+        remove.addEventListener("click", () => {
+            URL.revokeObjectURL(entry.url);
+            photoFiles.splice(index, 1);
+            renderPhotos();
+        });
+        preview.append(image, remove);
+        return preview;
+    });
+    $("photo-list").replaceChildren(...previews);
+    const loading = Boolean(photoController);
+    $("identify-photos").disabled = loading || !photoFiles.length;
+    $("take-photo").disabled = loading || photoFiles.length >= MAX_PHOTOS;
+    $("choose-photos").disabled = loading || photoFiles.length >= MAX_PHOTOS;
+}
+
+function cancelPhoto() {
+    if (photoController) photoController.abort();
+    photoController = null;
+    renderPhotos();
+}
+
+function clearPhotos() {
+    cancelPhoto();
+    for (const entry of photoFiles) URL.revokeObjectURL(entry.url);
+    photoFiles = [];
+    $("photo-progress").textContent = "";
+    $("photo-evidence").replaceChildren();
+    $("camera-input").value = "";
+    $("photos-input").value = "";
+    renderPhotos();
+}
+
+function addPhotos(files) {
+    const warnings = [];
+    for (const file of files) {
+        if (photoFiles.length >= MAX_PHOTOS) {
+            warnings.push("Możesz dodać maksymalnie 4 zdjęcia jednego przedmiotu.");
+            break;
+        }
+        if (!file.size || file.size > MAX_PHOTO_BYTES) {
+            warnings.push("Każde zdjęcie musi mieć maksymalnie 12 MB.");
+            continue;
+        }
+        if ((file.type && !["image/jpeg", "image/png", "image/webp"].includes(file.type)) || /\.(heic|heif)$/i.test(file.name)) {
+            warnings.push("Wybierz zdjęcie JPEG, PNG lub WebP. Jeżeli iPhone zapisał zdjęcie jako HEIC, użyj JPEG lub zrób zdjęcie bezpośrednio z aplikacji.");
+            continue;
+        }
+        if (photoFiles.reduce((sum, entry) => sum + entry.file.size, 0) + file.size > MAX_TOTAL_PHOTO_BYTES) {
+            warnings.push("Łączny rozmiar zdjęć nie może przekraczać 31 MB.");
+            break;
+        }
+        photoFiles.push({file, url: URL.createObjectURL(file)});
+    }
+    $("photo-progress").textContent = warnings.join(" ");
+    renderPhotos();
+}
+
+function applyPhotoDraft(draft) {
+    cancelLookup();
+    detachProduct();
+    setFormFields(productFields, draft.product);
+    for (const field of ["serial_number", "production_code"]) {
+        if (draft.item[field]) form.elements.namedItem(field).value = draft.item[field];
+    }
+    selectedSources = [];
+    renderSources();
+    $("identifiers").replaceChildren();
+    draft.identifiers.forEach(addIdentifier);
+    $("lookup-results").replaceChildren();
+    const gtin = draft.identifiers.find(identifier => identifier.type === "gtin");
+    const discCode = draft.identifiers.find(identifier => identifier.type === "disc_serial");
+    const suggestion = draft.product.model_code ? ["model_code", draft.product.model_code] : gtin ? ["gtin", gtin.value] : discCode ? ["disc_code", discCode.value] : ["name", draft.product.title || ""];
+    $("lookup-type").value = suggestion[0];
+    $("lookup-value").value = suggestion[1];
+    const result = [node("strong", "", "Rozpoznane dane — sprawdź przed zapisaniem")];
+    result.push(node("p", "", [draft.product.title, draft.product.platform, draft.product.model_code].filter(Boolean).join(" · ") || "Nie rozpoznano pełnej nazwy."));
+    const evidence = Object.entries(draft.evidence);
+    if (evidence.length) {
+        const list = node("ul");
+        const labels = {model_code: "Model", gtin: "EAN/UPC", disc_code: "Kod wydania", serial_number: "Numer seryjny (prywatny)"};
+        evidence.forEach(([field, value]) => list.append(node("li", "", `${labels[field] || field}: ${value}`)));
+        result.push(list);
+    }
+    if (draft.warnings.length) {
+        const warnings = node("ul");
+        draft.warnings.forEach(warning => warnings.append(node("li", "", warning)));
+        result.push(warnings);
+    }
+    result.push(node("p", "hint", "Potwierdź lub popraw nazwę i kod w formularzu. Kliknij Internet + AI, jeśli chcesz ustalić wydanie na podstawie publicznych źródeł. Numer seryjny pozostaje lokalny."));
+    $("photo-evidence").replaceChildren(...result);
+    notice("form-message", "Uzupełniono formularz na podstawie zdjęć. Wymagana weryfikacja przed zapisaniem.", true);
+}
+
+async function identifyPhotos() {
+    if (!photoFiles.length || photoController) return;
+    const controller = new AbortController();
+    photoController = controller;
+    renderPhotos();
+    $("photo-progress").textContent = "Ollama analizuje zdjęcia — może to potrwać kilkadziesiąt sekund…";
+    $("photo-evidence").replaceChildren();
+    notice("form-message");
+    const data = new FormData();
+    photoFiles.forEach(entry => data.append("images", entry.file, entry.file.name));
+    try {
+        const draft = await api("/api/identify-image", {method: "POST", body: data, signal: controller.signal});
+        if (photoController !== controller) return;
+        applyPhotoDraft(draft);
+        $("photo-progress").textContent = "Rozpoznanie zakończone. Możesz dołączyć kolejne ujęcie i ponowić.";
+    } catch (error) {
+        if (error.name !== "AbortError" && photoController === controller) {
+            $("photo-progress").textContent = error.message;
+            notice("form-message", error.message);
+        }
+    } finally {
+        if (photoController === controller) {
+            photoController = null;
+            renderPhotos();
+        }
+    }
 }
 
 async function lookup(online) {
@@ -312,6 +460,12 @@ async function lookup(online) {
     const body = {[type]: value, platform: fields.platform || "", online};
     if (type !== "name" && fields.title) body.name = fields.title;
     if (fields.manufacturer) body.brand = fields.manufacturer;
+    const serial = form.elements.namedItem("serial_number").value.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+    if (online && serial && Object.entries(body).some(([key, text]) => key !== "online" && typeof text === "string" && text.replace(/[^A-Z0-9]/gi, "").toUpperCase().includes(serial))) {
+        cancelLookup();
+        notice("form-message", "Jedno z pól wyszukiwania zawiera numer seryjny. Usuń go przed wysłaniem zapytania do internetu.");
+        return;
+    }
     $("lookup-local").disabled = $("lookup-online").disabled = true;
     $("lookup-results").replaceChildren(node("p", "hint", online ? "Wyszukiwanie produktów…" : "Przeszukiwanie katalogu…"));
     notice("form-message");
@@ -380,6 +534,7 @@ form.addEventListener("submit", async event => {
         return;
     }
     cancelLookup();
+    cancelPhoto();
     setSaving(true);
     try {
         await api(editingId === null ? "/api/collection" : `/api/collection/${editingId}`, {method: editingId === null ? "POST" : "PATCH", body: payload});
@@ -421,6 +576,11 @@ $("close-editor").addEventListener("click", hideEditor);
 $("cancel-editor").addEventListener("click", hideEditor);
 $("detach-product").addEventListener("click", detachProduct);
 $("add-identifier").addEventListener("click", () => addIdentifier());
+$("take-photo").addEventListener("click", () => $("camera-input").click());
+$("choose-photos").addEventListener("click", () => $("photos-input").click());
+$("camera-input").addEventListener("change", event => {addPhotos(event.target.files); event.target.value = "";});
+$("photos-input").addEventListener("change", event => {addPhotos(event.target.files); event.target.value = "";});
+$("identify-photos").addEventListener("click", identifyPhotos);
 $("lookup-local").addEventListener("click", () => lookup(false));
 $("lookup-online").addEventListener("click", () => lookup(true));
 $("lookup-value").addEventListener("keydown", event => {

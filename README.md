@@ -4,7 +4,7 @@ Self-hostowana aplikacja do katalogowania fizycznych gier, konsol i akcesoriów.
 
 ## Stan projektu
 
-MVP ręcznego katalogowania: FastAPI, SQLite, responsywny interfejs webowy i konfiguracja Docker Compose. Wyszukiwanie lokalne oraz opcjonalne wyszukiwanie przez SearXNG/Ollamę są podłączone do formularza dodawania produktów. Weryfikacja jakości rozpoznawania wymaga uruchomienia tych usług. Rozpoznawanie zdjęć, fizyczny skaner kamerą i PWA pozostają do wykonania.
+MVP katalogowania: FastAPI, SQLite, responsywny interfejs webowy i konfiguracja Docker Compose. Wyszukiwanie lokalne oraz opcjonalne wyszukiwanie przez SearXNG/Ollamę są podłączone do formularza dodawania produktów. Dodawanie zdjęć wykorzystuje lokalny model wizyjny Ollama. Weryfikacja jakości na rzeczywistych zdjęciach pozostaje konieczna. Fizyczny skaner kodów kamerą, PWA i przechowywanie zdjęć kolekcji pozostają do wykonania.
 
 - GTIN (EAN/UPC), kody wydania, numery modeli, nazwy i platformy.
 - SearXNG zbiera wyniki; Ollama proponuje kandydatów w JSON.
@@ -60,6 +60,17 @@ docker compose ps
 ```
 
 SearXNG jest dostępny dla aplikacji pod `http://searxng:8080`. Osobne uruchomienie katalogu nie wymaga uruchamiania SearXNG ani Ollamy. Przycisk „Internet + AI” uruchamia zewnętrzne wyszukiwanie tylko na wyraźne żądanie użytkownika; wyniki wymagają ręcznego zatwierdzenia. Rozpoznawanie modeli z rzeczywistych źródeł nie zostało jeszcze zmierzone.
+
+Jeśli masz już własną instancję SearXNG, ustaw jej adres osiągalny z kontenera w `SEARXNG_URL` i podaj prywatny `OLLAMA_URL`. Wtedy uruchom wyłącznie `docker compose up -d gamevault`, bez profilu `lookup`. Dostęp można zapewnić za pomocą tunelu SSH wiązanego do interfejsu mostu Docker, bez wystawiania API usług na całą sieć lokalną. Tunel testowy należy później zastąpić trwałą usługą z kontrolowanym dostępem.
+
+### Dodawanie ze zdjęcia
+
+1. Kliknij „Dodaj egzemplarz”, następnie „Zrób zdjęcie” lub „Wybierz zdjęcia”.
+2. Sfotografuj przód okładki gry lub etykietę sprzętu z napisem MODEL / MODEL NO. Dodatkowe ujęcie całego przedmiotu lub kodu handlowego pomaga w identyfikacji.
+3. Kliknij „Rozpoznaj zdjęcia”. Formularz zostanie uzupełniony danymi odczytanymi przez lokalną Ollamę; rozpoznane oznaczenia oraz braki będą widoczne w wyniku.
+4. Zweryfikuj dane. Opcjonalnie użyj „Internet + AI”, aby potwierdzić produkt i wydanie. Następnie zapisz egzemplarz lub wybierz istniejące wydanie z lokalnego katalogu.
+
+Obsługiwane są maksymalnie cztery zdjęcia jednego przedmiotu w formacie JPEG, PNG lub WebP (12 MB i 40 megapikseli na plik, 32 MB na żądanie). Serwer sprawdza rzeczywisty format, orientację EXIF, zmniejsza obraz i usuwa metadane przed przekazaniem do lokalnego modelu. Pliki HEIC nie są jeszcze obsługiwane. Zdjęcia służą obecnie wyłącznie do identyfikacji i nie są zapisywane. Numer seryjny pozostaje w danych egzemplarza; nie jest parametrem wyszukiwania. Odczyt z AI jest sugestią, a nie automatycznym potwierdzeniem autentyczności etykiety, wydania lub sprzętu.
 
 ## Uruchomienie bez Dockera
 
@@ -141,7 +152,7 @@ Zbiór `tests/reference_cases.json` zawiera osiem przypadków z planu projektu, 
 
 1. Uruchomienie kontenera na Proxmoxie, wykonanie testów HTTP i sprawdzenie interfejsu na telefonie.
 2. Konfiguracja Ollamy i SearXNG, wykonanie benchmarku.
-3. Zdjęcia, lokalne AI wizyjne, skaner kodów i PWA.
+3. Testy zdjęć na rzeczywistych egzemplarzach, przechowywanie zdjęć, skaner kodów i PWA.
 4. Zabezpieczone wdrożenie i próba odtworzenia pełnego backupu (w przyszłości także zdjęć).
 
 ## Dokumentacja zewnętrzna
