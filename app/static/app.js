@@ -396,7 +396,7 @@ function applyPhotoDraft(draft) {
     $("lookup-results").replaceChildren();
     const gtin = draft.identifiers.find(identifier => identifier.type === "gtin");
     const discCode = draft.identifiers.find(identifier => identifier.type === "disc_serial");
-    const suggestion = draft.product.model_code ? ["model_code", draft.product.model_code] : gtin ? ["gtin", gtin.value] : discCode ? ["disc_code", discCode.value] : ["name", draft.product.title || ""];
+    const suggestion = gtin && draft.product.kind === "game" ? ["gtin", gtin.value] : draft.product.model_code ? ["model_code", draft.product.model_code] : gtin ? ["gtin", gtin.value] : discCode ? ["disc_code", discCode.value] : ["name", draft.product.title || ""];
     $("lookup-type").value = suggestion[0];
     $("lookup-value").value = suggestion[1];
     const result = [node("strong", "", "Rozpoznane dane — sprawdź przed zapisaniem")];
@@ -404,7 +404,7 @@ function applyPhotoDraft(draft) {
     const evidence = Object.entries(draft.evidence);
     if (evidence.length) {
         const list = node("ul");
-        const labels = {model_code: "Model", gtin: "EAN/UPC", disc_code: "Kod wydania", serial_number: "Numer seryjny (prywatny)"};
+        const labels = {model_code: "Model", gtin: "EAN/UPC (odczyt AI)", decoded_gtin: "EAN/UPC (dekoder kodu kreskowego)", disc_code: "Kod wydania", serial_number: "Numer seryjny (prywatny)"};
         evidence.forEach(([field, value]) => list.append(node("li", "", `${labels[field] || field}: ${value}`)));
         result.push(list);
     }
@@ -423,7 +423,7 @@ async function identifyPhotos() {
     const controller = new AbortController();
     photoController = controller;
     renderPhotos();
-    $("photo-progress").textContent = "Ollama analizuje zdjęcia — może to potrwać kilkadziesiąt sekund…";
+    $("photo-progress").textContent = "Odczyt kodów kreskowych i analiza zdjęć - może to potrwać kilkadziesiąt sekund…";
     $("photo-evidence").replaceChildren();
     notice("form-message");
     const data = new FormData();
@@ -457,9 +457,13 @@ async function lookup(online) {
     const controller = new AbortController();
     lookupController = controller;
     const fields = readFields(productFields);
-    const body = {[type]: value, platform: fields.platform || "", online};
-    if (type !== "name" && fields.title) body.name = fields.title;
-    if (fields.manufacturer) body.brand = fields.manufacturer;
+    const body = {[type]: value, online};
+    // A validated retail code is more reliable than an AI-generated title, brand or platform.
+    if (type !== "gtin") {
+        body.platform = fields.platform || "";
+        if (type !== "name" && fields.title) body.name = fields.title;
+        if (fields.manufacturer) body.brand = fields.manufacturer;
+    }
     const serial = form.elements.namedItem("serial_number").value.replace(/[^A-Z0-9]/gi, "").toUpperCase();
     if (online && serial && Object.entries(body).some(([key, text]) => key !== "online" && typeof text === "string" && text.replace(/[^A-Z0-9]/gi, "").toUpperCase().includes(serial))) {
         cancelLookup();

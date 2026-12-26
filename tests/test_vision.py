@@ -1,13 +1,17 @@
 import base64
 import io
+import importlib.util
 import json
+import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from app.vision import ImageInputError, prepare_image, read_vision, validate_vision
+from app.identifiers import normalize_gtin
+from app.vision import ImageInputError, prepare_image, read_vision, retail_barcodes, validate_vision
 
 
 def photo(width=80, height=60, format="JPEG"):
@@ -64,12 +68,66 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(result["item"]["serial_number"], "711719782612")
 
     def test_game_code_is_validated(self):
-        game = {"kind": "game", "title": "Need for Speed: ProStreet", "platform": "PS2", "gtin": "5035224064908", "gtin_evidence": "EAN: 5035224064908", "disc_code": "SLES-12345", "disc_evidence": "SLES-12345"}
+        game = {"kind": "game", "title": "Need for Speed: ProStreet", "title_evidence": "Need for Speed: ProStreet", "platform": "PS2", "gtin": "5035224064908", "gtin_evidence": "EAN: 5035224064908", "disc_code": "SLES-12345", "disc_evidence": "SLES-12345"}
         result = validate_vision(game)
+        self.assertEqual(result["product"]["title"], game["title"])
         self.assertEqual([identifier["type"] for identifier in result["identifiers"]], ["gtin", "disc_serial"])
         self.assertFalse(any(identifier["verified"] for identifier in result["identifiers"]))
         invalid = validate_vision(dict(game, gtin="5035224064909"))
         self.assertEqual([identifier["type"] for identifier in invalid["identifiers"]], ["disc_serial"])
+
+    def test_partial_cover_does_not_invent_title_model_or_edition(self):
+        raw = {
+            "kind": "game", "platform": "PlayStation", "title": "Cruis'n USA",
+            "title_evidence": "Developed by Polyphony Digital Inc.",
+            "edition": "Standard Edition",
+            "model_code": "SLEH-0003", "model_evidence": "Optional Controller SLEH-0003",
+            "disc_code": "2DISCS", "disc_evidence": "2DISCS",
+            "gtin": "711719221921", "gtin_evidence": "711719221921",
+            "decoded_gtins": ["711719221920"],
+        }
+        result = validate_vision(raw)
+        for field in ("title", "edition", "model_code"):
+            self.assertIsNone(result["product"][field])
+        self.assertEqual(result["identifiers"], [{"type": "gtin", "value": "711719221920", "verified": False}])
+        self.assertEqual(result["evidence"]["decoded_gtin"], "711719221920")
+        self.assertNotIn("disc_code", result["evidence"])
+
+    def test_equivalent_retail_codes_are_deduplicated_but_distinct_codes_are_ambiguous(self):
+        result = validate_vision({"decoded_gtins": ["711719221920", "0711719221920"]})
+        self.assertEqual(len(result["identifiers"]), 1)
+        result = validate_vision({"decoded_gtins": ["711719221920", "5035224064908"], "gtin": "711719221920", "gtin_evidence": "711719221920"})
+        self.assertEqual(result["identifiers"], [])
+        self.assertIn("5035224064908", result["evidence"]["decoded_gtin"])
+
+    def test_decoder_works_without_ollama_and_keeps_code_on_model_failure(self):
+        mock_decoder = SimpleNamespace(
+            BarcodeFormat=SimpleNamespace(UPCA=1, EAN13=2, EAN8=4),
+            read_barcodes=lambda image, formats: [SimpleNamespace(text="711719221920")],
+        )
+        with patch.dict(sys.modules, {"zxingcpp": mock_decoder}):
+            with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(503))) as client:
+                for url in ("", "http://ollama.test"):
+                    raw = read_vision(client, url, "test-model", [photo()])
+                    result = validate_vision(raw)
+                    self.assertEqual(result["identifiers"][0]["value"], "711719221920")
+                    self.assertTrue(result["warnings"])
+
+    @unittest.skipUnless(importlib.util.find_spec("zxingcpp"), "zxing-cpp not installed")
+    def test_actual_upca_barcode_decoding(self):
+        # Render the bars of a valid UPC-A independently of the decoding library.
+        digits = "711719221920"
+        left = ("0001101", "0011001", "0010011", "0111101", "0100011",
+                "0110001", "0101111", "0111011", "0110111", "0001011")
+        right = [pattern.translate(str.maketrans("01", "10")) for pattern in left]
+        bars = "101" + "".join(left[int(d)] for d in digits[:6]) + "01010"
+        bars += "".join(right[int(d)] for d in digits[6:]) + "101"
+        image = Image.new("RGB", ((len(bars) + 24) * 4, 160), "white")
+        draw = ImageDraw.Draw(image)
+        for index, bar in enumerate(bars, 12):
+            if bar == "1":
+                draw.rectangle((index * 4, 12, index * 4 + 3, 140), fill="black")
+        self.assertIn(normalize_gtin(digits), [normalize_gtin(code) for code in retail_barcodes(image)])
 
     def test_multiple_images_sent_only_to_ollama(self):
         def handler(request):

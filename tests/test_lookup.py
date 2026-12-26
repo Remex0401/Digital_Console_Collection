@@ -22,6 +22,8 @@ def model_response(*candidates):
 class IdentifierTests(unittest.TestCase):
     def test_equivalent_upc_and_ean(self):
         self.assertEqual(normalize_gtin("711719782612"), normalize_gtin("0711719782612"))
+        self.assertEqual(LookupInput(gtin="711719221920").search_queries(), ['"711719221920"', '"0711719221920"'])
+        self.assertEqual(LookupInput(gtin="0711719221920").search_queries(), ['"0711719221920"', '"711719221920"'])
 
     def test_invalid_gtin(self):
         for value in ("5035224064909", "ABC123456789", "0123", "１２３４５６７８"):

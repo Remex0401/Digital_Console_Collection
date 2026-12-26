@@ -170,8 +170,6 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.post("/api/identify-image")
     def identify_image(images: Annotated[list[UploadFile], File(description="Zdjęcia tego samego egzemplarza")]):
         ollama_url = os.getenv("OLLAMA_URL", "")
-        if not ollama_url:
-            raise HTTPException(503, "Nie skonfigurowano lokalnej Ollamy. Nadal możesz dodać przedmiot ręcznie.")
         if not 1 <= len(images) <= MAX_IMAGES:
             raise HTTPException(422, "Wybierz od jednego do czterech zdjęć.")
         try:

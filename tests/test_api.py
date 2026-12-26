@@ -113,5 +113,5 @@ class APITests(unittest.TestCase):
     def test_photo_errors_are_safe(self):
         with patch.dict(os.environ, {"OLLAMA_URL": ""}):
             response = self.client.post("/api/identify-image", files=[("images", ("fake.jpg", b"not an image", "image/jpeg"))])
-        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.status_code, 422)
         self.assertEqual(self.client.post("/api/identify-image", json={}).status_code, 415)

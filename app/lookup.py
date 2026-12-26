@@ -106,7 +106,15 @@ class LookupInput:
         if not code:
             return [context]
         exact = f'"{code}"'
-        primary = f"{context} {exact}".strip() if not self.gtin else exact
+        if self.gtin:
+            # UPC-A is often indexed as EAN-13 with a leading zero (or vice versa).
+            alternate = None
+            if len(code) == 12:
+                alternate = "0" + code
+            elif len(code) == 13 and code.startswith("0"):
+                alternate = code[1:]
+            return list(dict.fromkeys([exact] + ([f'"{alternate}"'] if alternate else []) + ([context] if self.name else [])))
+        primary = f"{context} {exact}".strip()
         return list(dict.fromkeys([primary, exact] + ([context] if self.name else [])))
 
     def matches_identifier(self, text: str) -> bool:
