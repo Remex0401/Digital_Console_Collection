@@ -36,6 +36,17 @@ class VisionTests(unittest.TestCase):
             self.assertEqual(image.format, "JPEG")
             self.assertNotIn("exif", image.info)
 
+    def test_prepare_image_uses_primary_mpo_frame(self):
+        buffer = io.BytesIO()
+        with Image.new("RGB", (80, 60), "red") as primary, Image.new("RGB", (20, 15), "blue") as auxiliary:
+            primary.save(buffer, format="MPO", save_all=True, append_images=[auxiliary])
+        with Image.open(buffer) as original:
+            self.assertEqual(original.format, "MPO")
+            self.assertEqual(original.n_frames, 2)
+        with Image.open(io.BytesIO(prepare_image(buffer.getvalue()))) as prepared:
+            self.assertEqual(prepared.format, "JPEG")
+            self.assertEqual(prepared.size, (80, 60))
+
     def test_invalid_images_rejected(self):
         for value in (b"", b"not an image", photo(format="BMP")):
             with self.subTest(value=value[:10]), self.assertRaises(ImageInputError):

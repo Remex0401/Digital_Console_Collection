@@ -17,7 +17,7 @@ MAX_IMAGE_BYTES = 12 * 1024 * 1024
 MAX_UPLOAD_BYTES = 32 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 MAX_EDGE = 1800
-FORMATS = {"JPEG", "PNG", "WEBP"}
+FORMATS = {"JPEG", "MPO", "PNG", "WEBP"}
 
 TEXT_FIELDS = (
     "title", "platform", "manufacturer", "edition", "region", "packaging_language",
@@ -66,7 +66,10 @@ def prepare_image(data: bytes, decoded: list[str] | None = None) -> bytes:
                 raise ImageInputError("Obsługiwane formaty zdjęć to JPEG, PNG i WebP.")
             if original.width * original.height > MAX_PIXELS:
                 raise ImageInputError("Zdjęcie jest za duże (maksymalnie 40 megapikseli).")
-            if getattr(original, "is_animated", False):
+            if original.format == "MPO":
+                # JPEGs with auxiliary images (for example an HDR gain map) open as MPO.
+                original.seek(0)
+            elif getattr(original, "is_animated", False):
                 raise ImageInputError("Wybierz zwykłe zdjęcie, a nie animację.")
             image = ImageOps.exif_transpose(original).convert("RGB")
             if decoded is not None:

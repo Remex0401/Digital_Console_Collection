@@ -385,7 +385,8 @@ function addPhotos(files) {
 function applyPhotoDraft(draft) {
     cancelLookup();
     detachProduct();
-    setFormFields(productFields, draft.product);
+    const suggestedTitle = draft.product.kind === "game" || !draft.product.kind ? draft.product.title : null;
+    setFormFields(productFields, {...draft.product, title: suggestedTitle ? null : draft.product.title});
     for (const field of ["serial_number", "production_code"]) {
         if (draft.item[field]) form.elements.namedItem(field).value = draft.item[field];
     }
@@ -396,11 +397,23 @@ function applyPhotoDraft(draft) {
     $("lookup-results").replaceChildren();
     const gtin = draft.identifiers.find(identifier => identifier.type === "gtin");
     const discCode = draft.identifiers.find(identifier => identifier.type === "disc_serial");
-    const suggestion = gtin && draft.product.kind === "game" ? ["gtin", gtin.value] : draft.product.model_code ? ["model_code", draft.product.model_code] : gtin ? ["gtin", gtin.value] : discCode ? ["disc_code", discCode.value] : ["name", draft.product.title || ""];
+    const suggestion = gtin && (!draft.product.kind || draft.product.kind === "game") ? ["gtin", gtin.value] : draft.product.model_code ? ["model_code", draft.product.model_code] : gtin ? ["gtin", gtin.value] : discCode ? ["disc_code", discCode.value] : ["name", suggestedTitle ? "" : draft.product.title || ""];
     $("lookup-type").value = suggestion[0];
     $("lookup-value").value = suggestion[1];
     const result = [node("strong", "", "Rozpoznane dane — sprawdź przed zapisaniem")];
-    result.push(node("p", "", [draft.product.title, draft.product.platform, draft.product.model_code].filter(Boolean).join(" · ") || "Nie rozpoznano pełnej nazwy."));
+    result.push(node("p", "", [suggestedTitle ? `Sugestia AI: ${suggestedTitle}` : draft.product.title, draft.product.platform, draft.product.model_code].filter(Boolean).join(" · ") || "Nie rozpoznano pełnej nazwy."));
+    if (suggestedTitle) {
+        const accept = node("button", "", "Użyj sugerowanego tytułu");
+        accept.type = "button";
+        accept.addEventListener("click", () => {
+            form.elements.namedItem("title").value = suggestedTitle;
+            if ($("lookup-type").value === "name" && !$("lookup-value").value.trim()) {
+                $("lookup-value").value = suggestedTitle;
+            }
+            accept.disabled = true;
+        });
+        result.push(accept);
+    }
     const evidence = Object.entries(draft.evidence);
     if (evidence.length) {
         const list = node("ul");
