@@ -149,6 +149,24 @@ def search(client: httpx.Client, base_url: str, query: str) -> list[dict]:
     return sources
 
 
+def identifier_source(request: LookupInput, source: dict) -> bool:
+    excerpt = f'{source["title"]} {source["snippet"]}'
+    if not request.matches_identifier(excerpt):
+        return False
+    if request.gtin:
+        # A directory listing consecutive barcodes does not identify a product.
+        for listing in re.findall(r"(?<!\d)[0-9]{8,14}(?:[\s,;|/]+[0-9]{8,14})+(?!\d)", excerpt):
+            codes = set()
+            for value in re.findall(r"[0-9]+", listing):
+                try:
+                    codes.add(normalize_gtin(value))
+                except ValueError:
+                    continue
+            if len(codes) > 1:
+                return False
+    return True
+
+
 def ask_model(client: httpx.Client, base_url: str, model: str, request: LookupInput, sources: list[dict]) -> dict:
     # Source URLs never come from the model. It receives only excerpts and IDs.
     evidence = [{key: value for key, value in source.items() if key != "url"} for source in sources]
@@ -207,7 +225,7 @@ def validate_candidates(raw: dict, request: LookupInput, sources: list[dict]) ->
                 supporting.append(source)
         if not supporting:
             continue
-        exact_sources = [source for source in supporting if request.matches_identifier(f'{source["title"]} {source["snippet"]}')]
+        exact_sources = [source for source in supporting if identifier_source(request, source)]
         exact = bool(exact_sources) and (bool(platform) or kind in ("accessory", "bundle"))
         result = {
             "title": title.strip(), "kind": kind, "platform": platform or None,
@@ -223,21 +241,23 @@ def validate_candidates(raw: dict, request: LookupInput, sources: list[dict]) ->
 def resolve(request: LookupInput, client: httpx.Client, searxng_url: str, ollama_url: str, model: str) -> dict:
     started = time.monotonic()
     output = {"status": "unrecognized", "candidates": [], "sources": [], "warnings": [], "elapsed_s": 0.0}
-    sources = []
+    sources_by_url = {}
     try:
         for query in request.search_queries():
             for source in search(client, searxng_url, query):
-                if all(existing["url"] != source["url"] for existing in sources):
-                    sources.append(source)
-            matches = [source for source in sources if request.matches_identifier(f'{source["title"]} {source["snippet"]}')]
-            if matches:
-                sources = matches + [source for source in sources if source not in matches]
+                url = source["url"]
+                if url not in sources_by_url or (
+                    request.gtin and not identifier_source(request, sources_by_url[url])
+                    and identifier_source(request, source)
+                ):
+                    sources_by_url[url] = source
+            if any(identifier_source(request, source) for source in sources_by_url.values()):
                 break
-            if sources and not any((request.gtin, request.model_code, request.disc_code)):
+            if sources_by_url and not any((request.gtin, request.model_code, request.disc_code)):
                 break
     except (httpx.HTTPError, ValueError, TypeError, AttributeError) as error:
         output["warnings"].append(f"SearXNG: {type(error).__name__}. Wyszukiwanie niedostępne.")
-    sources = sources[:MAX_RESULTS]
+    sources = sorted(sources_by_url.values(), key=lambda source: not identifier_source(request, source))[:MAX_RESULTS]
     for index, source in enumerate(sources, 1):
         source["id"] = index
     output["sources"] = sources

@@ -254,6 +254,7 @@ function mapIdentifiers(items) {
 }
 
 function selectLocal(product) {
+    disablePhotoChoices();
     setFormFields(productFields, product);
     existingProductId = product.id;
     selectedSources = [];
@@ -296,6 +297,7 @@ function renderSources() {
 }
 
 function selectRemote(candidate, result, request) {
+    disablePhotoChoices();
     detachProduct();
     const previous = readFields(productFields);
     setFormFields(productFields, {...previous, title: candidate.title, kind: candidate.kind, platform: candidate.platform || previous.platform, model_code: candidate.model_code || previous.model_code, manufacturer: request.brand || previous.manufacturer});
@@ -382,24 +384,36 @@ function addPhotos(files) {
     renderPhotos();
 }
 
+function disablePhotoChoices() {
+    $("photo-evidence").querySelectorAll("button").forEach(button => { button.disabled = true; });
+}
+
 function applyPhotoDraft(draft) {
     cancelLookup();
     detachProduct();
     const suggestedTitle = draft.product.kind === "game" || !draft.product.kind ? draft.product.title : null;
     setFormFields(productFields, {...draft.product, title: suggestedTitle ? null : draft.product.title});
+    const gtinChoices = draft.gtin_choices || [];
     for (const field of ["serial_number", "production_code"]) {
-        if (draft.item[field]) form.elements.namedItem(field).value = draft.item[field];
+        if (draft.item[field] || gtinChoices.length) form.elements.namedItem(field).value = draft.item[field] || "";
     }
     selectedSources = [];
     renderSources();
     $("identifiers").replaceChildren();
-    draft.identifiers.forEach(addIdentifier);
+    draft.identifiers.filter(identifier => identifier.type !== "disc_serial").forEach(addIdentifier);
     $("lookup-results").replaceChildren();
     const gtin = draft.identifiers.find(identifier => identifier.type === "gtin");
-    const discCode = draft.identifiers.find(identifier => identifier.type === "disc_serial");
-    const suggestion = gtin && (!draft.product.kind || draft.product.kind === "game") ? ["gtin", gtin.value] : draft.product.model_code ? ["model_code", draft.product.model_code] : gtin ? ["gtin", gtin.value] : discCode ? ["disc_code", discCode.value] : ["name", suggestedTitle ? "" : draft.product.title || ""];
-    $("lookup-type").value = suggestion[0];
-    $("lookup-value").value = suggestion[1];
+    const decodedGtin = gtin && draft.evidence.decoded_gtin === gtin.value;
+    if (gtin && (decodedGtin || !draft.product.model_code || draft.product.kind === "game" || !draft.product.kind)) {
+        $("lookup-type").value = "gtin";
+        $("lookup-value").value = gtin.value;
+    } else if (draft.product.model_code) {
+        $("lookup-type").value = "model_code";
+        $("lookup-value").value = draft.product.model_code;
+    } else {
+        $("lookup-type").value = "name";
+        $("lookup-value").value = suggestedTitle ? "" : draft.product.title || "";
+    }
     const result = [node("strong", "", "Rozpoznane dane — sprawdź przed zapisaniem")];
     result.push(node("p", "", [suggestedTitle ? `Sugestia AI: ${suggestedTitle}` : draft.product.title, draft.product.platform, draft.product.model_code].filter(Boolean).join(" · ") || "Nie rozpoznano pełnej nazwy."));
     if (suggestedTitle) {
@@ -413,6 +427,31 @@ function applyPhotoDraft(draft) {
             accept.disabled = true;
         });
         result.push(accept);
+    }
+    if (draft.disc_code_suggestion) {
+        const accept = node("button", "", `Użyj kodu wydania ${draft.disc_code_suggestion}`);
+        accept.type = "button";
+        accept.addEventListener("click", () => {
+            addIdentifier({type: "disc_serial", value: draft.disc_code_suggestion, verified: false});
+            if (!$("lookup-value").value.trim()) {
+                $("lookup-type").value = "disc_code";
+                $("lookup-value").value = draft.disc_code_suggestion;
+            }
+            accept.disabled = true;
+        });
+        result.push(accept);
+    }
+    for (const code of gtinChoices) {
+        const choose = node("button", "", `Wybierz EAN/UPC ${code}`);
+        choose.type = "button";
+        choose.addEventListener("click", () => {
+            disablePhotoChoices();
+            addIdentifier({type: "gtin", value: code, verified: false});
+            $("lookup-type").value = "gtin";
+            $("lookup-value").value = code;
+            lookup(false);
+        });
+        result.push(choose);
     }
     const evidence = Object.entries(draft.evidence);
     if (evidence.length) {
@@ -429,6 +468,7 @@ function applyPhotoDraft(draft) {
     result.push(node("p", "hint", "Potwierdź lub popraw nazwę i kod w formularzu. Kliknij Internet + AI, jeśli chcesz ustalić wydanie na podstawie publicznych źródeł. Numer seryjny pozostaje lokalny."));
     $("photo-evidence").replaceChildren(...result);
     notice("form-message", "Uzupełniono formularz na podstawie zdjęć. Wymagana weryfikacja przed zapisaniem.", true);
+    if (decodedGtin) lookup(false);
 }
 
 async function identifyPhotos() {

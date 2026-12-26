@@ -5,7 +5,7 @@ import json
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 from PIL import Image, ImageDraw
@@ -78,14 +78,50 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(result["identifiers"], [])
         self.assertEqual(result["item"]["serial_number"], "711719782612")
 
+    def test_unsubstantiated_ai_serial_does_not_override_zxing(self):
+        raw = {"kind": "game", "serial_number": "5030917146237", "decoded_gtins": ["5030917146237"]}
+        result = validate_vision(dict(raw, serial_evidence="5030917146237"))
+        self.assertIsNone(result["item"]["serial_number"])
+        self.assertEqual(result["identifiers"][0]["value"], "5030917146237")
+        labelled = validate_vision(dict(raw, serial_evidence="S/N 5030917146237"))
+        self.assertEqual(labelled["identifiers"], [])
+
     def test_game_code_is_validated(self):
-        game = {"kind": "game", "title": "Need for Speed: ProStreet", "title_evidence": "Need for Speed: ProStreet", "platform": "PS2", "gtin": "5035224064908", "gtin_evidence": "EAN: 5035224064908", "disc_code": "SLES-12345", "disc_evidence": "SLES-12345"}
+        game = {"kind": "game", "title": "Need for Speed: ProStreet", "title_evidence": "Need for Speed: ProStreet", "title_location": "front", "platform": "PS2", "gtin": "5035224064908", "gtin_evidence": "EAN: 5035224064908", "disc_code": "SLES-12345", "disc_evidence": "SLES-12345"}
         result = validate_vision(game)
         self.assertEqual(result["product"]["title"], game["title"])
-        self.assertEqual([identifier["type"] for identifier in result["identifiers"]], ["gtin", "disc_serial"])
+        self.assertEqual([identifier["type"] for identifier in result["identifiers"]], ["gtin"])
+        self.assertEqual(result["disc_code_suggestion"], "SLES-12345")
         self.assertFalse(any(identifier["verified"] for identifier in result["identifiers"]))
         invalid = validate_vision(dict(game, gtin="5035224064909"))
-        self.assertEqual([identifier["type"] for identifier in invalid["identifiers"]], ["disc_serial"])
+        self.assertEqual(invalid["identifiers"], [])
+        self.assertEqual(invalid["disc_code_suggestion"], "SLES-12345")
+
+    def test_sles_platform_conflicts_preserve_decoded_barcode(self):
+        raw = {"kind": "game", "disc_code": "SLES-53108", "disc_evidence": "SLES 53108",
+               "decoded_gtins": ["5060034552932"]}
+        for platform in ("PS3", "PlayStation 4", "PS5"):
+            result = validate_vision(dict(raw, platform=platform))
+            self.assertIsNone(result["disc_code_suggestion"])
+            self.assertIn("niespójne", " ".join(result["warnings"]))
+            self.assertEqual(result["identifiers"][0]["value"], "5060034552932")
+        for platform in ("PS1", "PS2", "PlayStation", None):
+            result = validate_vision(dict(raw, platform=platform))
+            self.assertEqual(result["disc_code_suggestion"], "SLES-53108")
+            self.assertEqual([identifier["type"] for identifier in result["identifiers"]], ["gtin"])
+
+    def test_game_title_needs_a_product_heading(self):
+        for title in ("The Lost and Damned", "POKONAJ ŚMIERĆ"):
+            result = validate_vision({"kind": "game", "title": title, "title_evidence": title, "title_location": "back"})
+            self.assertIsNone(result["product"]["title"])
+
+    def test_title_on_front_requires_a_different_image_from_the_barcode(self):
+        raw = {"kind": "game", "title": "Wii Play", "title_evidence": "Wii Play", "title_location": "front",
+               "image_count": 2, "barcoded_images": [1], "decoded_gtins": ["0045496900069"]}
+        self.assertIsNone(validate_vision(dict(raw, title_image=1))["product"]["title"])
+        self.assertIsNone(validate_vision(raw)["product"]["title"])
+        self.assertEqual(validate_vision(dict(raw, title_image=2))["product"]["title"], "Wii Play")
+        self.assertEqual(validate_vision(dict(raw, title_location="spine", title_image=1))["product"]["title"], "Wii Play")
 
     def test_partial_cover_does_not_invent_title_model_or_edition(self):
         raw = {
@@ -107,8 +143,15 @@ class VisionTests(unittest.TestCase):
     def test_equivalent_retail_codes_are_deduplicated_but_distinct_codes_are_ambiguous(self):
         result = validate_vision({"decoded_gtins": ["711719221920", "0711719221920"]})
         self.assertEqual(len(result["identifiers"]), 1)
-        result = validate_vision({"decoded_gtins": ["711719221920", "5035224064908"], "gtin": "711719221920", "gtin_evidence": "711719221920"})
+        result = validate_vision({"kind": "game", "platform": "PS2", "title": "Need for Speed",
+                                  "title_evidence": "Need for Speed", "title_location": "front",
+                                  "disc_code": "SLES-12345", "disc_evidence": "SLES-12345",
+                                  "decoded_gtins": ["711719221920", "5035224064908"]})
         self.assertEqual(result["identifiers"], [])
+        self.assertIsNone(result["product"]["title"])
+        self.assertIsNone(result["product"]["platform"])
+        self.assertIsNone(result.get("disc_code_suggestion"))
+        self.assertEqual(result["gtin_choices"], ["711719221920", "5035224064908"])
         self.assertIn("5035224064908", result["evidence"]["decoded_gtin"])
 
     def test_decoder_works_without_ollama_and_keeps_code_on_model_failure(self):
@@ -123,6 +166,28 @@ class VisionTests(unittest.TestCase):
                     result = validate_vision(raw)
                     self.assertEqual(result["identifiers"][0]["value"], "711719221920")
                     self.assertTrue(result["warnings"])
+
+    def test_barcode_tiles_require_two_agreeing_reads_inside_the_crop(self):
+        def barcode(value, left):
+            def point(x, y):
+                return SimpleNamespace(x=x, y=y)
+
+            return SimpleNamespace(text=value, position=SimpleNamespace(
+                top_left=point(left, 20), top_right=point(120, 20),
+                bottom_left=point(left, 55), bottom_right=point(120, 55),
+            ))
+
+        valid = barcode("5060034552932", 20)
+        edge = barcode("5035224064908", 0)
+        unconfirmed = barcode("0045496900069", 20)
+        decoder = SimpleNamespace(
+            BarcodeFormat=SimpleNamespace(UPCA=1, EAN13=2, EAN8=4),
+            read_barcodes=Mock(side_effect=[
+                [], [valid, edge, unconfirmed], [valid, edge], *([[]] * 14),
+            ]),
+        )
+        with patch.dict(sys.modules, {"zxingcpp": decoder}):
+            self.assertEqual(retail_barcodes(Image.new("RGB", (400, 400))), ["5060034552932"])
 
     @unittest.skipUnless(importlib.util.find_spec("zxingcpp"), "zxing-cpp not installed")
     def test_actual_upca_barcode_decoding(self):

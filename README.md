@@ -67,8 +67,8 @@ Jeśli masz już własną instancję SearXNG, ustaw jej adres osiągalny z konte
 
 1. Kliknij „Dodaj egzemplarz”, następnie „Zrób zdjęcie” lub „Wybierz zdjęcia”.
 2. Sfotografuj przód okładki gry lub etykietę sprzętu z napisem MODEL / MODEL NO. Dodatkowe ujęcie całego przedmiotu lub kodu handlowego pomaga w identyfikacji.
-3. Kliknij „Rozpoznaj zdjęcia”. Lokalny dekoder ZXing-C++ odczyta EAN/UPC z oryginalnego obrazu niezależnie od Ollamy, a model wizyjny odczyta pozostałe dane. W razie rozbieżności pierwszeństwo ma poprawny kod kreskowy. Rozpoznane oznaczenia oraz braki będą widoczne w wyniku.
-4. Zweryfikuj dane. Opcjonalnie użyj „Internet + AI”, aby potwierdzić produkt i wydanie. Dla EAN/UPC wyszukiwanie odbywa się po samym kodzie, bez potencjalnie błędnej nazwy z AI. Jeśli nazwa gry nie jest czytelna, dołącz zdjęcie przodu okładki. Następnie zapisz egzemplarz lub wybierz istniejące wydanie z lokalnego katalogu.
+3. Kliknij „Rozpoznaj zdjęcia”. ZXing-C++ najpierw sprawdzi cały oryginalny obraz, a w razie braku odczytu sprawdzi jego fragmenty. Przy jednym odczytanym EAN/UPC aplikacja wyszuka kod w lokalnym katalogu. Przy kilku różnych kodach wybierz ten z właściwego przedmiotu.
+4. Sprawdź propozycje Ollamy. Tytuł gry i kod wydania możesz zaakceptować osobno. Jeśli tytułu brakuje, dołącz zdjęcie przodu lub grzbietu okładki. Opcjonalnie użyj „Internet + AI”, aby sprawdzić produkt w publicznych źródłach. Dla EAN/UPC aplikacja wysyła sam kod. Następnie zapisz egzemplarz lub wybierz istniejące wydanie z katalogu.
 
 Obsługiwane są maksymalnie cztery zdjęcia jednego przedmiotu w formacie JPEG, PNG lub WebP (12 MB i 40 megapikseli na plik, 32 MB na żądanie). Serwer sprawdza rzeczywisty format, orientację EXIF, zmniejsza obraz i usuwa metadane przed przekazaniem do lokalnego modelu. Pliki HEIC nie są jeszcze obsługiwane. Zdjęcia służą obecnie wyłącznie do identyfikacji i nie są zapisywane. Numer seryjny pozostaje w danych egzemplarza; nie jest parametrem wyszukiwania. Odczyt z AI jest sugestią, a nie automatycznym potwierdzeniem autentyczności etykiety, wydania lub sprzętu.
 

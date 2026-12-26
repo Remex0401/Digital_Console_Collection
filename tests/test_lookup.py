@@ -133,6 +133,25 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(queries, ['Sony "CFI-1016A"', '"CFI-1016A"'])
         self.assertEqual(result["status"], "exact")
 
+    def test_barcode_directory_does_not_stop_search_for_alternate_gtin(self):
+        queries = []
+        directory = {"title": "UPC Lookup", "content": "45496900069 045496900069 045496900076",
+                     "url": "https://example.test/lookup"}
+        product = {"title": "Wii Play Nintendo Wii", "content": "UPC/EAN 045496900069 / 0045496900069",
+                   "url": "https://example.test/wii"}
+
+        def handler(request):
+            if request.url.path == "/search":
+                queries.append(request.url.params["q"])
+                results = [directory] if len(queries) == 1 else [directory, product]
+                return httpx.Response(200, json={"results": results})
+            return model_response({"title": "Wii Play", "kind": "game", "platform": "Wii", "source_ids": [1]})
+
+        result = self.run_lookup(LookupInput(gtin="0045496900069"), handler)
+        self.assertEqual(queries, ['"0045496900069"', '"045496900069"'])
+        self.assertEqual([source["url"] for source in result["sources"]], [product["url"], directory["url"]])
+        self.assertEqual(result["status"], "exact")
+
 
 if __name__ == "__main__":
     unittest.main()
