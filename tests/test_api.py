@@ -137,6 +137,20 @@ class APITests(unittest.TestCase):
                                  ("Beyond: Two Souls", "PS3", "game"))
         self.assertEqual(self.client.get("/api/collection").json(), [])
 
+    def test_confirmed_regional_barcode_includes_release_details(self):
+        code = "5030917086922"
+        with patch("app.main.catalog_lookup", side_effect=AssertionError("Confirmed code should work offline")):
+            result = self.client.post("/api/lookup", json={"gtin": code, "online": True}).json()
+            conflict = self.client.post("/api/lookup", json={"gtin": code, "platform": "PS4"}).json()
+
+        self.assertEqual((result["scope"], result["outcome"]), ("local", "matched"))
+        candidate, = result["candidates"]
+        self.assertEqual((candidate["title"], candidate["platform"], candidate["region"], candidate["disc_code"]),
+                         ("Call of Duty: Black Ops", "PS3", "Polska", "BLES-01034"))
+        self.assertEqual(candidate["source_ids"], [result["sources"][0]["id"]])
+        self.assertEqual((conflict["outcome"], conflict["candidates"]), ("conflict", []))
+        self.assertEqual(self.client.get("/api/collection").json(), [])
+
     def test_collection_and_wishlist_artwork(self):
         cover = "https://images.igdb.com/igdb/image/upload/t_cover_big/co104.jpg"
         game = {"title": "Call of Duty", "kind": "game", "cover_path": cover}

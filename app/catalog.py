@@ -28,8 +28,15 @@ MODELS = {
                  "https://www.playstation.com/en-cy/legal/ecodesign/"),
 }
 GAME_BARCODES = {
-    # Confirmed against the user's copy (IMG_1477) and the CeX product reference.
-    "00711719243168": ("Beyond: Two Souls", "PS3", "https://pl.webuy.com/product-detail/?id=711719243168"),
+    "00711719243168": (
+        {"title": "Beyond: Two Souls", "platform": "PS3"},
+        {"title": "CeX — Beyond: Two Souls", "url": "https://pl.webuy.com/product-detail/?id=711719243168"},
+    ),
+    "05030917086922": (
+        {"title": "Call of Duty: Black Ops", "platform": "PS3", "region": "Polska", "disc_code": "BLES-01034"},
+        {"title": "SerialStation — Call of Duty: Black Ops (BLES-01034)",
+         "url": "https://serialstation.com/releases/29d3e178-1c75-4639-8724-a6d5a60c5f20"},
+    ),
 }
 
 
@@ -48,11 +55,10 @@ def barcode_reference(code: str):
     row = GAME_BARCODES.get(normalize_gtin(code))
     if row is None:
         return None
-    title, platform, url = row
+    product, source = row
     return {
-        "title": title, "kind": "game", "platform": platform,
-        "status": "exact", "source_ids": [1],
-    }, {"id": 1, "url": url, "title": f"CeX — {title}"}
+        **product, "kind": "game", "status": "exact", "source_ids": [1],
+    }, {"id": 1, **source}
 
 
 def barcode_product_candidates(request, sources):

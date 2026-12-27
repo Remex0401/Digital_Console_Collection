@@ -340,7 +340,7 @@ function selectRemote(candidate, result, request) {
     selectedByName = Boolean(request.name);
     setFormFields(productFields, {...previous, title: candidate.title, kind: candidate.kind || previous.kind,
         platform: candidate.platform || previous.platform, model_code: candidate.model_code || previous.model_code,
-        manufacturer: candidate.manufacturer || previous.manufacturer,
+        manufacturer: candidate.manufacturer || previous.manufacturer, region: candidate.region || previous.region,
         edition: candidate.edition || previous.edition, release_year: candidate.release_year || previous.release_year,
         publisher: candidate.publisher || previous.publisher, cover_path: candidate.cover_path || null});
     selectedSources = result.sources.filter(source => candidate.source_ids.includes(source.id));
@@ -354,6 +354,9 @@ function selectRemote(candidate, result, request) {
         addIfNew("disc_serial", request.disc_code);
     } else if (candidate.model_code) {
         addIfNew("model_code", candidate.model_code);
+    }
+    if (candidate.disc_code && candidate.disc_code !== request.disc_code) {
+        addIfNew("disc_serial", candidate.disc_code);
     }
     renderSources();
     notice("form-message", "Uzupełniono formularz. Sprawdź dane przed zapisaniem.", true);
@@ -699,7 +702,7 @@ async function lookup(online) {
             const evidence = candidate.status === "exact"
                 ? (type === "gtin" ? "Zgodny EAN/UPC" : "Zgodny numer modelu")
                 : "Propozycja do sprawdzenia";
-            info.append(node("strong", "", candidate.title), node("small", "", [candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, evidence].filter(Boolean).join(" · ")));
+            info.append(node("strong", "", candidate.title), node("small", "", [candidate.platform, candidate.region, candidate.edition, candidate.release_year, candidate.disc_code, candidate.model_code, evidence].filter(Boolean).join(" · ")));
             button.append(thumbnail(candidate), info);
             button.addEventListener("click", () => selectRemote(candidate, result, body));
             results.push(button);
