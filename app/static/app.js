@@ -5,7 +5,7 @@ const form = $("item-form");
 const editor = $("editor");
 const kindNames = {game: "Gra", console: "Konsola", accessory: "Akcesorium", bundle: "Zestaw"};
 const identifierTypes = {gtin: "GTIN", ean13: "EAN-13", upc: "UPC-A", disc_serial: "Kod wydania", model_code: "Numer modelu", manufacturer_product_code: "Kod producenta"};
-const productFields = ["title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb"];
+const productFields = ["title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "cover_path"];
 const itemFields = ["status", "condition", "serial_number", "production_code", "current_storage_gb", "purchase_date", "notes", "has_disc", "has_box", "has_manual"];
 const numericFields = new Set(["release_year", "factory_storage_gb", "current_storage_gb"]);
 const booleanFields = new Set(["has_disc", "has_box", "has_manual"]);
@@ -41,6 +41,26 @@ function notice(id, message = "", positive = false) {
     element.textContent = message;
     element.classList.toggle("positive", positive);
     element.hidden = !message;
+}
+
+function thumbnail(product) {
+    const kind = Object.hasOwn(kindNames, product.kind) ? product.kind : "game";
+    const frame = node("span", `product-thumbnail thumbnail-${kind}`);
+    frame.setAttribute("aria-hidden", "true");
+    frame.append(node("span", "thumbnail-placeholder"));
+    if (product.image_url) {
+        const image = node("img");
+        image.alt = "";
+        image.loading = "lazy";
+        image.decoding = "async";
+        image.referrerPolicy = "no-referrer";
+        image.addEventListener("load", () => { frame.classList.add("thumbnail-loaded"); }, {once: true});
+        image.addEventListener("error", () => image.remove(), {once: true});
+        image.src = product.image_url;
+        if (product.image_kind === "reference") frame.title = "Zdjęcie poglądowe sprzętu";
+        frame.append(image);
+    }
+    return frame;
 }
 
 async function api(path, {method = "GET", body, signal} = {}) {
@@ -94,7 +114,9 @@ function renderCollection() {
         const bottom = node("div", "card-bottom");
         bottom.append(node("span", `card-status ${item.status}`, item.status === "wishlist" ? "Lista życzeń" : "Posiadany"));
         if (item.purchase_price_grosz !== null) bottom.append(node("span", "card-price", priceFormat.format(item.purchase_price_grosz / 100)));
-        card.append(top, node("strong", "card-title", item.title), node("div", "card-meta", details), bottom);
+        const info = node("div", "card-info");
+        info.append(top, node("strong", "card-title", item.title), node("div", "card-meta", details), bottom);
+        card.append(thumbnail(item), info);
         card.addEventListener("click", () => openExisting(item.id));
         return card;
     });
@@ -320,7 +342,7 @@ function selectRemote(candidate, result, request) {
         platform: candidate.platform || previous.platform, model_code: candidate.model_code || previous.model_code,
         manufacturer: candidate.manufacturer || previous.manufacturer,
         edition: candidate.edition || previous.edition, release_year: candidate.release_year || previous.release_year,
-        publisher: candidate.publisher || previous.publisher});
+        publisher: candidate.publisher || previous.publisher, cover_path: candidate.cover_path || null});
     selectedSources = result.sources.filter(source => candidate.source_ids.includes(source.id));
     const existing = Array.from($("identifiers").children, row => ({type: row.querySelector("select").value, value: row.querySelector("input").value.trim()}));
     const addIfNew = (type, value) => {
@@ -657,7 +679,9 @@ async function lookup(online) {
             const button = node("button", "candidate");
             button.type = "button";
             const evidence = candidate.identifier_verified ? "potwierdzony kod" : candidate.status === "exact" ? "kod do weryfikacji" : "zgodna nazwa";
-            button.append(node("strong", "", candidate.title), node("small", "", ["Katalog lokalny", candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, evidence].filter(Boolean).join(" · ")));
+            const info = node("div", "candidate-info");
+            info.append(node("strong", "", candidate.title), node("small", "", ["Katalog lokalny", candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, evidence].filter(Boolean).join(" · ")));
+            button.append(thumbnail(candidate), info);
             button.addEventListener("click", () => {
                 selectLocal(candidate);
                 selectedByName = type === "name";
@@ -667,7 +691,9 @@ async function lookup(online) {
         for (const candidate of result.candidates) {
             const button = node("button", "candidate");
             button.type = "button";
-            button.append(node("strong", "", candidate.title), node("small", "", [candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, candidate.status === "exact" ? "Zgodny numer modelu" : "Propozycja do sprawdzenia"].filter(Boolean).join(" · ")));
+            const info = node("div", "candidate-info");
+            info.append(node("strong", "", candidate.title), node("small", "", [candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, candidate.status === "exact" ? "Zgodny numer modelu" : "Propozycja do sprawdzenia"].filter(Boolean).join(" · ")));
+            button.append(thumbnail(candidate), info);
             button.addEventListener("click", () => selectRemote(candidate, result, body));
             results.push(button);
         }
@@ -725,10 +751,12 @@ form.addEventListener("submit", async event => {
             }
             if (editingId !== null) {
                 payload = {item};
-                const productChanged = productFields.some(field => (originalDetail.product[field] ?? null) !== product[field]);
+                const changes = Object.fromEntries(productFields.filter(field =>
+                    (originalDetail.product[field] ?? null) !== product[field]).map(field => [field, product[field]]));
+                const productChanged = Object.keys(changes).length > 0;
                 const identifiersChanged = JSON.stringify(mapIdentifiers(originalDetail.identifiers)) !== JSON.stringify(identifiers);
                 if ((productChanged || identifiersChanged) && !window.confirm("Zmiana dotyczy wydania i wszystkich jego egzemplarzy. Zapisać?")) return;
-                if (productChanged) payload.product = product;
+                if (productChanged) payload.product = {title: product.title, kind: product.kind, ...changes};
                 if (identifiersChanged) payload.identifiers = identifiers;
             } else {
                 payload = {product, item, identifiers, sources: selectedSources.map(source => ({url: source.url, title: source.title.slice(0, 200)}))};

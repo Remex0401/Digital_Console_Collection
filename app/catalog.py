@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from .artwork import igdb_cover
 from .identifiers import normalize_gtin
 from .lookup import PLATFORMS, LookupInput, canonical_platform, normalized, platform_in_text, search, title_key
 
@@ -67,7 +68,7 @@ def upc_items(client, gtin):
 
 
 def igdb_games(client, request, client_id, token):
-    fields = "id,name,url,platforms.name,version_title,first_release_date,involved_companies.publisher,involved_companies.company.name"
+    fields = "id,name,url,cover.image_id,platforms.name,version_title,first_release_date,involved_companies.publisher,involved_companies.company.name"
     games = []
     for name in dict.fromkeys((normalized(request.name), title_key(request.name))):
         if not name:
@@ -97,10 +98,12 @@ def igdb_games(client, request, client_id, token):
             publisher = next((company["company"]["name"][:160] for company in game.get("involved_companies", [])
                               if company.get("publisher") and isinstance(company.get("company", {}).get("name"), str)), None)
             edition = game.get("version_title")
+            cover = game.get("cover")
             results[(game["id"], platform)] = ({
                 "title": title[:200], "kind": "game", "platform": platform,
                 "edition": edition[:160] if isinstance(edition, str) and edition else None,
                 "release_year": year, "publisher": publisher, "igdb_id": game["id"], "status": "probable",
+                "cover_path": igdb_cover(cover.get("image_id")) if isinstance(cover, dict) else None,
             }, {"title": f"IGDB — {title}", "url": game.get("url") or "https://www.igdb.com/"})
     return list(results.values())[:12]
 

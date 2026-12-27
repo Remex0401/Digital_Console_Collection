@@ -55,6 +55,7 @@ class CatalogTests(unittest.TestCase):
             return httpx.Response(200, json=[{
                 "id": 104, "name": "Call of Duty: Black Ops III", "platforms": [{"name": "PlayStation 4"}],
                 "first_release_date": 1420070400, "version_title": "Zombies Chronicles Edition",
+                "cover": {"image_id": "co104"},
                 "involved_companies": [{"publisher": True, "company": {"name": "Activision"}}],
             }])
 
@@ -64,6 +65,7 @@ class CatalogTests(unittest.TestCase):
         candidate = result["candidates"][0]
         self.assertEqual((candidate["platform"], candidate["release_year"], candidate["publisher"]),
                          ("PS4", 2015, "Activision"))
+        self.assertEqual(candidate["cover_path"], "https://images.igdb.com/igdb/image/upload/t_cover_big/co104.jpg")
 
     def test_no_model_needed_for_name_suggestions_with_web_sources(self):
         def handle(request):

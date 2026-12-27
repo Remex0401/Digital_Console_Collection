@@ -72,6 +72,8 @@ Jeśli masz już własną instancję SearXNG, ustaw jej adres osiągalny z konte
 
 Zwykły skan i wyszukiwarka nie wymagają Ollamy. SearXNG dostarcza odnośniki do sprawdzenia i propozycje po nazwie. Opcjonalnie ustaw `UPCITEMDB_ENABLED=1`, aby sprawdzać kody w UPCitemdb, lub podaj `IGDB_CLIENT_ID` i ważny `IGDB_ACCESS_TOKEN`, aby wyszukiwać gry przez IGDB. Włączone usługi są odpytywane po wybraniu „Sprawdź online”. Wyszukiwarka po EAN wysyła sam kod.
 
+Wyniki IGDB zawierające okładkę pokazują miniaturę. Wybór wyniku uzupełnia pole adresu okładki, które można zmienić lub wyczyścić w dodatkowych danych wydania. Miniatury sprzętu z dołączonej listy modeli działają lokalnie. Pod kolekcją znajduje się lista źródeł i licencji zdjęć.
+
 Obsługiwane są maksymalnie cztery zdjęcia jednego przedmiotu w formacie JPEG, PNG lub WebP (12 MB i 40 megapikseli na plik, 32 MB na żądanie). Serwer sprawdza rzeczywisty format, orientację EXIF, zmniejsza obraz i usuwa metadane przed przekazaniem do lokalnego modelu. Pliki HEIC nie są jeszcze obsługiwane. Zdjęcia służą obecnie wyłącznie do identyfikacji i nie są zapisywane. Numer seryjny pozostaje w danych egzemplarza; nie jest parametrem wyszukiwania. Odczyt z AI jest sugestią, a nie automatycznym potwierdzeniem autentyczności etykiety, wydania lub sprzętu.
 
 ## Uruchomienie bez Dockera

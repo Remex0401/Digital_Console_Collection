@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator, model_validator
 
+from .artwork import validate_cover
 from .identifiers import normalize_code, normalize_gtin
 from .lookup import canonical_platform
 
@@ -35,6 +36,12 @@ class ProductInput(InputModel):
     model_code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] | None = None
     factory_storage_gb: NonNegativeInt | None = None
     igdb_id: NonNegativeInt | None = None
+    cover_path: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+
+    @field_validator("cover_path")
+    @classmethod
+    def valid_cover(cls, value):
+        return validate_cover(value)
 
     @field_validator("platform")
     @classmethod

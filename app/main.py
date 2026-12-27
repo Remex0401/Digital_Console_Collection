@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
+from .artwork import IGDB_IMAGE_HOST, product_artwork
 from .db import Database
 from .catalog import catalog_lookup, model_reference
 from .lookup import LookupInput
@@ -68,7 +69,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'"
+        response.headers["Content-Security-Policy"] = f"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; img-src 'self' data: blob: {IGDB_IMAGE_HOST}; style-src 'self'; script-src 'self'"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -80,6 +81,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         item = database().get_item(item_id)
         if item is None:
             raise HTTPException(404, "Nie znaleziono egzemplarza.")
+        item["product"] = product_artwork(item["product"])
         return item
 
     @app.get("/api/health")
@@ -91,7 +93,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.get("/api/collection")
     def collection(query: Annotated[str, Query(max_length=200)] = "", platform: Annotated[str, Query(max_length=160)] = "",
                    kind: Kind | None = None, status: Status | None = None):
-        return database().list_items(query=query, platform=platform, kind=kind or "", status=status or "")
+        return [product_artwork(item) for item in database().list_items(query=query, platform=platform, kind=kind or "", status=status or "")]
 
     @app.get("/api/collection/{item_id}")
     def get_item(item_id: int):
@@ -151,7 +153,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         exact = [product for product in known if not request.platform or product["platform"] == request.platform]
         probable = db.find_products(request.name, request.platform) if request.name else []
         exact_ids = {product["id"] for product in exact}
-        local = [dict(product, status="exact" if product["id"] in exact_ids else "probable") for product in exact + [p for p in probable if p["id"] not in exact_ids]]
+        local = [dict(product_artwork(product), status="exact" if product["id"] in exact_ids else "probable")
+                 for product in exact + [p for p in probable if p["id"] not in exact_ids]]
         verified = len(exact) == 1 and exact[0]["identifier_verified"]
         outcome = ("conflict" if len(exact) > 1 or (known and not exact) else
                    "matched" if verified else "unresolved" if local else "not_found")
@@ -167,7 +170,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         if reference:
             candidate, source = reference
             conflict = request.platform and candidate["platform"] != request.platform
-            output.update(candidates=[] if conflict else [candidate], sources=[source],
+            output.update(candidates=[] if conflict else [product_artwork(candidate)], sources=[source],
                           status="unrecognized" if conflict else "exact", outcome="conflict" if conflict else "matched")
             output["checks"].append({"source": "Lista modeli", "kind": "local", "state": output["outcome"]})
             if conflict:
@@ -184,6 +187,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             output["outcome"] = "unavailable"
             return output
         remote["checks"] = output["checks"] + remote["checks"]
+        remote["candidates"] = [product_artwork(product) for product in remote["candidates"]]
         output.update(remote)
         output["elapsed_s"] = round(time.monotonic() - started, 3)
         if output["status"] == "unrecognized" and local:

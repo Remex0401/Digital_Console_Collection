@@ -126,6 +126,28 @@ class APITests(unittest.TestCase):
         self.assertEqual((result["scope"], result["outcome"]), ("local", "not_found"))
         self.assertEqual(self.client.post("/api/scan-barcodes", json={}).status_code, 415)
 
+    def test_collection_and_wishlist_artwork(self):
+        cover = "https://images.igdb.com/igdb/image/upload/t_cover_big/co104.jpg"
+        game = {"title": "Call of Duty", "kind": "game", "cover_path": cover}
+        response = self.client.post("/api/collection", json={"product": game, "item": {"status": "wishlist"}})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["product"]["image_url"], cover)
+        self.assertEqual(self.client.get("/api/collection?status=wishlist").json()[0]["image_url"], cover)
+        item_id = response.json()["item"]["id"]
+        response = self.client.patch(f"/api/collection/{item_id}", json={"product": {**game, "cover_path": None}})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIsNone(response.json()["product"]["image_url"])
+        game["cover_path"] = "https://images.igdb.com.example.test/cover.jpg"
+        self.assertEqual(self.client.post("/api/collection", json={"product": game}).status_code, 422)
+
+        model = self.client.post("/api/collection", json={
+            "product": {"title": "Sony PlayStation 3 Slim", "kind": "console", "model_code": "CECH-2004A"},
+        }).json()["product"]
+        self.assertEqual(model["image_kind"], "reference")
+        image = self.client.get(model["image_url"])
+        self.assertEqual(image.status_code, 200)
+        self.assertEqual(image.headers["content-type"], "image/webp")
+
     def test_reference_models_work_offline(self):
         for code in ("SCPH-7502", "CECH-2004A", "CECH-ZCM1E", "CFI-1016A", "CUH-2016B", "CUH-ZDC1"):
             query = code.replace("-", " ")
