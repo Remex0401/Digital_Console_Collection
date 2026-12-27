@@ -23,6 +23,16 @@ PLATFORMS = {
     "PS5": ("ps5", "playstation 5", "playstation5"),
     "PSP": ("psp", "playstation portable"),
     "PS Vita": ("ps vita", "psvita", "playstation vita"),
+    "Xbox 360": ("xbox 360", "xbox360"),
+    "Xbox One": ("xbox one",),
+    "Xbox Series": ("xbox series", "xbox series x", "xbox series s", "xbox series x|s"),
+    "Wii": ("wii", "nintendo wii"),
+    "Wii U": ("wii u", "nintendo wii u"),
+    "Nintendo Switch": ("nintendo switch",),
+    "Nintendo Switch 2": ("nintendo switch 2",),
+    "Nintendo DS": ("nintendo ds", "nds"),
+    "Nintendo 3DS": ("nintendo 3ds", "3ds"),
+    "PC": ("pc", "windows", "pc (microsoft windows)"),
 }
 KINDS = ("game", "console", "accessory", "bundle")
 MAX_RESULTS = 8
@@ -49,6 +59,12 @@ RESPONSE_FORMAT = {
 
 def normalized(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold(), flags=re.UNICODE))
+
+
+def title_key(text: str) -> str:
+    romans = ("i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii")
+    numbers = {roman: str(index) for index, roman in enumerate(romans, 1)}
+    return " ".join(numbers.get(word, word) for word in normalized(text or "").split())
 
 
 def phrase_in_text(phrase: str, text: str) -> bool:
@@ -125,10 +141,15 @@ class LookupInput:
         return False
 
 
-def search(client: httpx.Client, base_url: str, query: str) -> list[dict]:
+def search(client: httpx.Client, base_url: str, query: str, *, issues: list | None = None) -> list[dict]:
     response = client.get(base_url.rstrip("/") + "/search", params={"q": query, "format": "json"})
     response.raise_for_status()
-    results = response.json().get("results", [])
+    payload = response.json()
+    results = payload.get("results")
+    if not isinstance(results, list):
+        raise ValueError("Invalid SearXNG response")
+    if issues is not None and payload.get("unresponsive_engines"):
+        issues.append("unresponsive_engines")
     sources = []
     seen = set()
     for result in results:

@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -52,7 +53,7 @@ class APITests(unittest.TestCase):
 
     def test_copy_and_local_lookup(self):
         detail = self.add_game()
-        with patch("app.main.resolve", side_effect=AssertionError("Local match should not use external services")):
+        with patch("app.main.catalog_lookup", side_effect=AssertionError("Local match should not use external services")):
             result = self.client.post("/api/lookup", json={"gtin": "5035224064908", "online": True})
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["status"], "exact")
@@ -91,7 +92,7 @@ class APITests(unittest.TestCase):
         self.assertEqual(backup.status_code, 200)
         path = Path(self.temp.name) / "restored.sqlite3"
         path.write_bytes(backup.content)
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection:
             self.assertEqual(connection.execute("SELECT title FROM products").fetchone()[0], "Need for Speed: ProStreet")
 
     def test_cross_origin_mutation_is_rejected(self):
@@ -104,7 +105,7 @@ class APITests(unittest.TestCase):
         buffer = io.BytesIO()
         Image.new("RGB", (40, 40)).save(buffer, format="JPEG")
         raw = {"title": "PlayStation 5", "kind": "console", "platform": "PS5", "model_code": "CFI-1016A", "model_evidence": "MODEL NO. CFI-1016A"}
-        with patch.dict(os.environ, {"OLLAMA_URL": "http://ollama.test"}), patch("app.main.read_vision", return_value=raw), patch("app.main.resolve", side_effect=AssertionError("Photo should not perform web lookup")):
+        with patch.dict(os.environ, {"OLLAMA_URL": "http://ollama.test"}), patch("app.main.read_vision", return_value=raw), patch("app.main.catalog_lookup", side_effect=AssertionError("Photo should not perform web lookup")):
             response = self.client.post("/api/identify-image", files=[("images", ("test.jpg", buffer.getvalue(), "image/jpeg"))])
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["product"]["model_code"], "CFI-1016A")
@@ -115,3 +116,37 @@ class APITests(unittest.TestCase):
             response = self.client.post("/api/identify-image", files=[("images", ("fake.jpg", b"not an image", "image/jpeg"))])
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.client.post("/api/identify-image", json={}).status_code, 415)
+
+    def test_zxing_route_and_local_lookup_have_separate_empty_states(self):
+        with patch("app.main.scan_barcodes", return_value={"codes": [{"value": "0045496900069"}]}), \
+                patch("app.main.read_vision", side_effect=AssertionError("Scanning must not call Ollama")):
+            response = self.client.post("/api/scan-barcodes", files=[("images", ("test.jpg", b"sample", "image/jpeg"))])
+        self.assertEqual(response.json()["codes"][0]["value"], "0045496900069")
+        result = self.client.post("/api/lookup", json={"gtin": "0045496900069"}).json()
+        self.assertEqual((result["scope"], result["outcome"]), ("local", "not_found"))
+        self.assertEqual(self.client.post("/api/scan-barcodes", json={}).status_code, 415)
+
+    def test_reference_models_work_offline(self):
+        for code in ("SCPH-7502", "CECH-2004A", "CECH-ZCM1E", "CFI-1016A", "CUH-2016B", "CUH-ZDC1"):
+            query = code.replace("-", " ")
+            result = self.client.post("/api/lookup", json={"model_code": query}).json()
+            self.assertEqual(result["outcome"], "matched")
+            self.assertEqual(result["candidates"][0]["model_code"], code)
+
+    def test_save_bundle_without_code_and_confirm_gtin_for_existing_release(self):
+        bundle = self.client.post("/api/collection", json={
+            "product": {"title": "Call of Duty: Black Ops III", "kind": "game", "platform": "PS4"},
+            "item": {"from_bundle": True},
+        }).json()
+        self.assertTrue(bundle["item"]["from_bundle"])
+        self.assertEqual(bundle["identifiers"], [])
+        lookup = self.client.post("/api/lookup", json={"name": "Black Ops 3", "platform": "PS4"}).json()
+        self.assertEqual(lookup["local_candidates"][0]["id"], bundle["product"]["id"])
+
+        created = self.client.post("/api/collection", json={
+            "product_id": bundle["product"]["id"], "confirmed_gtin": "0045496900069",
+        })
+        self.assertEqual(created.status_code, 201)
+        lookup = self.client.post("/api/lookup", json={"gtin": "045496900069"}).json()
+        self.assertEqual(lookup["outcome"], "matched")
+        self.assertTrue(lookup["local_candidates"][0]["identifier_verified"])

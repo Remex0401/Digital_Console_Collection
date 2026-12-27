@@ -64,7 +64,7 @@
         <div id="form-message" class="notice" role="status" hidden></div>
         <section id="photo-section" class="photo-panel">
           <div class="subheading photo-heading"><h3>Dodaj ze zdjęcia</h3></div>
-          <p class="hint">Gra: przód okładki z nazwą i platformą, a przy ustalaniu wydania również kod z tyłu. Sprzęt: zrób wyraźne zdjęcie etykiety z napisem MODEL / MODEL NO. Możesz dołączyć kilka ujęć jednego przedmiotu.</p>
+          <p class="hint">Gry skanuj po EAN/UPC. Do odczytu numeru modelu sprzętu zrób wyraźne zdjęcie etykiety MODEL / MODEL NO.</p>
           <div class="photo-actions">
             <button id="take-photo" type="button" class="primary">Zrób zdjęcie</button>
             <button id="choose-photos" type="button" class="secondary">Wybierz zdjęcia</button>
@@ -72,8 +72,7 @@
             <input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
           </div>
           <div id="photo-list" class="photo-list" aria-label="Wybrane zdjęcia"></div>
-          <div class="photo-status"><button id="identify-photos" type="button" class="primary" disabled>Rozpoznaj zdjęcia</button><span id="photo-progress" class="hint" role="status"></span></div>
-          <p class="hint">Kody kreskowe i analiza Ollamy działają lokalnie. Zdjęcia nie są wysyłane do wyszukiwarki internetowej ani automatycznie zapisywane.</p>
+          <div class="photo-status"><button id="scan-barcodes" type="button" class="primary" disabled>Skanuj EAN/UPC</button><button id="identify-photos" type="button" class="secondary" disabled>Odczytaj etykietę przez AI</button><span id="photo-progress" class="hint" role="status"></span></div>
           <div id="photo-evidence" class="photo-evidence" aria-live="polite"></div>
         </section>
         <section id="lookup-section" class="lookup-panel">
@@ -81,8 +80,9 @@
           <div class="lookup-inputs">
             <label><span>Szukaj według</span><select id="lookup-type"><option value="name">Nazwa</option><option value="gtin">EAN / UPC</option><option value="model_code">Numer modelu</option><option value="disc_code">Kod wydania</option></select></label>
             <label><span>Identyfikator lub nazwa</span><input id="lookup-value" placeholder="np. CFI-1016A" autocomplete="off" maxlength="160"></label>
+            <label><span>Platforma (opcjonalnie)</span><input id="lookup-platform" list="platforms" autocomplete="off" maxlength="160"></label>
           </div>
-          <div class="lookup-actions"><button id="lookup-local" type="button" class="secondary">Szukaj w katalogu</button><button id="lookup-online" type="button" class="secondary">Internet + AI</button></div>
+          <div class="lookup-actions"><button id="lookup-local" type="button" class="secondary">Szukaj w katalogu</button><button id="lookup-online" type="button" class="secondary">Sprawdź online</button></div>
           <p class="hint">Numer seryjny pozostaw w danych egzemplarza – nie wpisuj go w wyszukiwarce.</p>
           <div id="lookup-results" aria-live="polite" class="lookup-results"></div>
         </section>
@@ -115,6 +115,7 @@
           <legend>Mój egzemplarz</legend>
           <div class="form-grid">
             <label><span>Status</span><select name="status"><option value="owned">Posiadany</option><option value="wishlist">Lista życzeń</option></select></label>
+            <label class="inline-check"><input name="from_bundle" type="checkbox"><span>Egzemplarz z zestawu</span></label>
             <label><span>Stan</span><input name="condition" list="conditions" maxlength="160" placeholder="np. Dobry"><datalist id="conditions"><option value="Nowy"></option><option value="Bardzo dobry"></option><option value="Dobry"></option><option value="Dostateczny"></option><option value="Uszkodzony"></option></datalist></label>
             <label><span>Cena zakupu (PLN)</span><input name="purchase_price" type="number" min="0" max="21474836.47" step="0.01" inputmode="decimal"></label>
             <label><span>Data zakupu</span><input name="purchase_date" type="date"></label>

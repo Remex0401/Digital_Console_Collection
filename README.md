@@ -4,11 +4,11 @@ Self-hostowana aplikacja do katalogowania fizycznych gier, konsol i akcesoriów.
 
 ## Stan projektu
 
-MVP katalogowania: FastAPI, SQLite, responsywny interfejs webowy i konfiguracja Docker Compose. Wyszukiwanie lokalne oraz opcjonalne wyszukiwanie przez SearXNG/Ollamę są podłączone do formularza dodawania produktów. Dodawanie zdjęć wykorzystuje lokalny model wizyjny Ollama. Weryfikacja jakości na rzeczywistych zdjęciach pozostaje konieczna. Fizyczny skaner kodów kamerą, PWA i przechowywanie zdjęć kolekcji pozostają do wykonania.
+MVP katalogowania wykorzystuje FastAPI, SQLite, responsywny interfejs webowy i Docker Compose. Formularz obsługuje lokalny odczyt EAN/UPC ze zdjęć, wyszukiwanie w katalogu i opcjonalne zapytania do źródeł online. Ollama służy do opcjonalnej analizy etykiet. PWA i przechowywanie zdjęć kolekcji pozostają do wykonania.
 
 - GTIN (EAN/UPC), kody wydania, numery modeli, nazwy i platformy.
-- SearXNG zbiera wyniki; Ollama proponuje kandydatów w JSON.
-- Backend sprawdza dowody oraz identyfikatory źródeł. Nic nie jest zapisywane automatycznie.
+- SearXNG zwraca źródła i propozycje po nazwie. Opcjonalne katalogi zwracają dane produktu.
+- Zgodne identyfikatory, propozycje i sprzeczne wyniki mają oddzielne oznaczenia. Dane trafiają do kolekcji po zapisaniu formularza.
 - Obsługa niepoprawnego kodu, braku dowodów, sprzecznych kandydatów i awarii usług.
 - Pełne numery seryjne egzemplarzy nie są wejściem resolvera. Nie podawaj ich w polach publicznych identyfikatorów ani nazw.
 - SQLite: oddzielne wydania i egzemplarze, identyfikatory, źródła, lista życzeń, filtrowanie, wyszukiwanie lokalne, dodawanie/edycja/usuwanie. Transakcje, WAL, klucze obce i parametryzowane zapytania. Usunięcie egzemplarza nie usuwa zapamiętanego wydania.
@@ -59,7 +59,7 @@ docker compose --profile lookup up -d --build
 docker compose ps
 ```
 
-SearXNG jest dostępny dla aplikacji pod `http://searxng:8080`. Osobne uruchomienie katalogu nie wymaga uruchamiania SearXNG ani Ollamy. Przycisk „Internet + AI” uruchamia zewnętrzne wyszukiwanie tylko na wyraźne żądanie użytkownika; wyniki wymagają ręcznego zatwierdzenia. Rozpoznawanie modeli z rzeczywistych źródeł nie zostało jeszcze zmierzone.
+SearXNG jest dostępny dla aplikacji pod `http://searxng:8080`. Lokalny katalog działa samodzielnie. Przycisk „Sprawdź online” uruchamia zapytania do skonfigurowanych źródeł. Wybór propozycji i zapis wydania wymagają decyzji użytkownika.
 
 Jeśli masz już własną instancję SearXNG, ustaw jej adres osiągalny z kontenera w `SEARXNG_URL` i podaj prywatny `OLLAMA_URL`. Wtedy uruchom wyłącznie `docker compose up -d gamevault`, bez profilu `lookup`. Dostęp można zapewnić za pomocą tunelu SSH wiązanego do interfejsu mostu Docker, bez wystawiania API usług na całą sieć lokalną. Tunel testowy należy później zastąpić trwałą usługą z kontrolowanym dostępem.
 
@@ -67,8 +67,10 @@ Jeśli masz już własną instancję SearXNG, ustaw jej adres osiągalny z konte
 
 1. Kliknij „Dodaj egzemplarz”, następnie „Zrób zdjęcie” lub „Wybierz zdjęcia”.
 2. Sfotografuj przód okładki gry lub etykietę sprzętu z napisem MODEL / MODEL NO. Dodatkowe ujęcie całego przedmiotu lub kodu handlowego pomaga w identyfikacji.
-3. Kliknij „Rozpoznaj zdjęcia”. ZXing-C++ najpierw sprawdzi cały oryginalny obraz, a w razie braku odczytu sprawdzi jego fragmenty. Przy jednym odczytanym EAN/UPC aplikacja wyszuka kod w lokalnym katalogu. Przy kilku różnych kodach wybierz ten z właściwego przedmiotu.
-4. Sprawdź propozycje Ollamy. Tytuł gry i kod wydania możesz zaakceptować osobno. Jeśli tytułu brakuje, dołącz zdjęcie przodu lub grzbietu okładki. Opcjonalnie użyj „Internet + AI”, aby sprawdzić produkt w publicznych źródłach. Dla EAN/UPC aplikacja wysyła sam kod. Następnie zapisz egzemplarz lub wybierz istniejące wydanie z katalogu.
+3. Kliknij „Skanuj EAN/UPC”. ZXing-C++ sprawdzi zdjęcie lokalnie bez Ollamy i wyświetli cyfry. Przy jednym odczycie aplikacja wyszuka kod w lokalnym katalogu. Przy kilku odczytach wybierz kod z właściwego opakowania. Opcja „Odczytaj etykietę przez AI” służy do odczytu danych ze zdjęcia sprzętu.
+4. Jeśli kodu brakuje w katalogu, wybierz „Sprawdź online” lub „Szukaj po nazwie”. Aplikacja zachowuje odczytany numer i pokazuje zakres sprawdzenia. Po ręcznym wyborze wydania możesz potwierdzić powiązanie numeru z grą. Egzemplarz z zestawu można zapisać bez kodu.
+
+Zwykły skan i wyszukiwarka nie wymagają Ollamy. SearXNG dostarcza odnośniki do sprawdzenia i propozycje po nazwie. Opcjonalnie ustaw `UPCITEMDB_ENABLED=1`, aby sprawdzać kody w UPCitemdb, lub podaj `IGDB_CLIENT_ID` i ważny `IGDB_ACCESS_TOKEN`, aby wyszukiwać gry przez IGDB. Włączone usługi są odpytywane po wybraniu „Sprawdź online”. Wyszukiwarka po EAN wysyła sam kod.
 
 Obsługiwane są maksymalnie cztery zdjęcia jednego przedmiotu w formacie JPEG, PNG lub WebP (12 MB i 40 megapikseli na plik, 32 MB na żądanie). Serwer sprawdza rzeczywisty format, orientację EXIF, zmniejsza obraz i usuwa metadane przed przekazaniem do lokalnego modelu. Pliki HEIC nie są jeszcze obsługiwane. Zdjęcia służą obecnie wyłącznie do identyfikacji i nie są zapisywane. Numer seryjny pozostaje w danych egzemplarza; nie jest parametrem wyszukiwania. Odczyt z AI jest sugestią, a nie automatycznym potwierdzeniem autentyczności etykiety, wydania lub sprzętu.
 

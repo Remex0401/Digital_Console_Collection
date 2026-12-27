@@ -189,6 +189,27 @@ class VisionTests(unittest.TestCase):
         with patch.dict(sys.modules, {"zxingcpp": decoder}):
             self.assertEqual(retail_barcodes(Image.new("RGB", (400, 400))), ["5060034552932"])
 
+    def test_conflicting_reads_of_one_barcode_use_the_confirmed_value(self):
+        def barcode(text, left, top, right, bottom):
+            def point(x, y):
+                return SimpleNamespace(x=x, y=y)
+
+            return SimpleNamespace(text=text, position=SimpleNamespace(
+                top_left=point(left, top), top_right=point(right, top),
+                bottom_left=point(left, bottom), bottom_right=point(right, bottom),
+            ))
+
+        correct = barcode("5035225109097", 50, 50, 250, 170)
+        artifact = barcode("5035215100097", 52, 70, 249, 75)
+        another = barcode("5035225073817", 50, 250, 250, 370)
+        decoder = SimpleNamespace(
+            BarcodeFormat=SimpleNamespace(UPCA=1, EAN13=2, EAN8=4),
+            read_barcodes=Mock(side_effect=[[correct, another, artifact], [correct], [correct], []]),
+        )
+        with patch.dict(sys.modules, {"zxingcpp": decoder}):
+            self.assertEqual(retail_barcodes(Image.new("RGB", (400, 400))),
+                             ["5035225109097", "5035225073817"])
+
     @unittest.skipUnless(importlib.util.find_spec("zxingcpp"), "zxing-cpp not installed")
     def test_actual_upca_barcode_decoding(self):
         # Render the bars of a valid UPC-A independently of the decoding library.

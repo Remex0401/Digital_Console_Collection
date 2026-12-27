@@ -9,6 +9,9 @@ services:
       SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
       OLLAMA_URL: ${OLLAMA_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3-vl:8b}
+      UPCITEMDB_ENABLED: ${UPCITEMDB_ENABLED:-0}
+      IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
+      IGDB_ACCESS_TOKEN: ${IGDB_ACCESS_TOKEN:-}
     volumes:
       - gamevault-data:/data
     security_opt:

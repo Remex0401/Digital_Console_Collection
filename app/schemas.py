@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator, model_validator
 
-from .identifiers import normalize_code
+from .identifiers import normalize_code, normalize_gtin
 from .lookup import canonical_platform
 
 
@@ -52,6 +52,7 @@ class ItemInput(InputModel):
     has_disc: bool | None = None
     has_box: bool | None = None
     has_manual: bool | None = None
+    from_bundle: bool = False
     condition: ShortText | None = None
     serial_number: ShortText | None = None
     production_code: ShortText | None = None
@@ -80,6 +81,7 @@ class CreateItem(InputModel):
     item: ItemInput = Field(default_factory=ItemInput)
     identifiers: list[IdentifierInput] = Field(default_factory=list, max_length=30)
     sources: list[SourceInput] = Field(default_factory=list, max_length=20)
+    confirmed_gtin: Annotated[str, StringConstraints(strip_whitespace=True, max_length=14)] | None = None
 
     @model_validator(mode="after")
     def check_product(self):
@@ -87,6 +89,10 @@ class CreateItem(InputModel):
             raise ValueError("Podaj nowy produkt albo ID istniejącego produktu.")
         if self.product_id is not None and (self.identifiers or self.sources):
             raise ValueError("Nie nadpisuj danych istniejącego produktu podczas dodawania kopii.")
+        if self.confirmed_gtin is not None:
+            if self.product_id is None or self.item.from_bundle:
+                raise ValueError("Potwierdzenie kodu dotyczy istniejącego wydania poza zestawem.")
+            normalize_gtin(self.confirmed_gtin)
         return self
 
 

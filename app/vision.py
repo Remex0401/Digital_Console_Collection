@@ -43,19 +43,72 @@ class ImageInputError(ValueError):
     pass
 
 
-def retail_barcodes(image: Image.Image) -> list[str]:
+def barcode_box(barcode):
+    position = getattr(barcode, "position", None)
+    if position is None:
+        return None
+    corners = (position.top_left, position.top_right, position.bottom_left, position.bottom_right)
+    return (min(p.x for p in corners), min(p.y for p in corners),
+            max(p.x for p in corners) + 1, max(p.y for p in corners) + 1)
+
+
+def overlapping_barcodes(first, second):
+    if first is None or second is None:
+        return False
+    width = max(0, min(first[2], second[2]) - max(first[0], second[0]))
+    height = max(0, min(first[3], second[3]) - max(first[1], second[1]))
+    smaller = min((x2 - x1) * (y2 - y1) for x1, y1, x2, y2 in (first, second))
+    return width * height >= smaller * 0.65
+
+
+def barcode_crop(image, box):
+    x1, y1, x2, y2 = box
+    margin = max(12, int(max(x2 - x1, y2 - y1) * 0.22))
+    return image.crop((max(0, x1 - margin), max(0, y1 - margin),
+                       min(image.width, x2 + margin), min(image.height, y2 + margin)))
+
+
+def barcode_regions(image: Image.Image) -> list[dict]:
     """Decode only retail barcode symbologies, not QR codes or serial-number barcodes."""
     import zxingcpp
 
     formats = (zxingcpp.BarcodeFormat.UPCA, zxingcpp.BarcodeFormat.EAN13, zxingcpp.BarcodeFormat.EAN8)
     codes = {}
+    regions = []
     for barcode in zxingcpp.read_barcodes(image, formats=formats):
         try:
-            codes.setdefault(normalize_gtin(barcode.text), barcode.text)
+            canonical = normalize_gtin(barcode.text)
         except ValueError:
             continue
-    if codes:
-        return list(codes.values())
+        box = barcode_box(barcode)
+        region = next((region for region in regions if overlapping_barcodes(region["box"], box)), None)
+        if region is None:
+            regions.append({"box": box, "codes": {canonical: barcode.text}})
+        else:
+            region["codes"].setdefault(canonical, barcode.text)
+            a, b = region["box"], box
+            region["box"] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+    if regions:
+        for region in regions:
+            candidates = region["codes"]
+            if len(candidates) < 2:
+                continue
+            crop = barcode_crop(image, region["box"])
+            votes = dict.fromkeys(candidates, 0)
+            for scale in (1, 0.8, 1.25):
+                sample = crop if scale == 1 else crop.resize(
+                    (max(1, round(crop.width * scale)), max(1, round(crop.height * scale))),
+                    Image.Resampling.BICUBIC,
+                )
+                # Normalize leading zeroes for comparison with the full-image reads.
+                reads = {hit.text.zfill(14) for hit in zxingcpp.read_barcodes(sample, formats=formats)}
+                for code in votes.keys() & reads:
+                    votes[code] += 1
+            consistent = [code for code, count in votes.items() if count >= 2]
+            if len(consistent) == 1:
+                code = consistent[0]
+                region["codes"] = {code: candidates[code]}
+        return regions
 
     # Overlapping tiles let ZXing scan a smaller area at the original resolution.
     # Require agreement between tiles so a single crop artifact is insufficient.
@@ -82,7 +135,12 @@ def retail_barcodes(image: Image.Image) -> list[str]:
                        for p in corners):
                     continue
                 try:
-                    found.setdefault(normalize_gtin(barcode.text), barcode.text)
+                    box = barcode_box(barcode)
+                    found.setdefault(normalize_gtin(barcode.text), {
+                        "box": tuple(value + int(offset * size) for value, offset, size in
+                                     zip(box, (left, top, left, top), (width, height, width, height))),
+                        "codes": {normalize_gtin(barcode.text): barcode.text},
+                    })
                 except ValueError:
                     continue
             for code, text in found.items():
@@ -92,8 +150,15 @@ def retail_barcodes(image: Image.Image) -> list[str]:
     return list(confirmed.values())
 
 
-def prepare_image(data: bytes, decoded: list[str] | None = None) -> bytes:
-    """Check real format, pixel count and size, orient, resize and remove metadata."""
+def retail_barcodes(image: Image.Image) -> list[str]:
+    codes = {}
+    for region in barcode_regions(image):
+        for key, value in region["codes"].items():
+            codes.setdefault(key, value)
+    return list(codes.values())
+
+
+def open_photo(data: bytes) -> Image.Image:
     if not data or len(data) > MAX_IMAGE_BYTES:
         raise ImageInputError("Zdjęcie jest puste lub przekracza 12 MB.")
     try:
@@ -107,17 +172,41 @@ def prepare_image(data: bytes, decoded: list[str] | None = None) -> bytes:
                 original.seek(0)
             elif getattr(original, "is_animated", False):
                 raise ImageInputError("Wybierz zwykłe zdjęcie, a nie animację.")
-            image = ImageOps.exif_transpose(original).convert("RGB")
-            if decoded is not None:
-                # Read bars before shrinking/compressing the photo for the vision model.
-                decoded.extend(retail_barcodes(image))
-            image.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)
-            result = io.BytesIO()
-            # Do not copy EXIF, location, original filename, or other metadata.
-            image.save(result, format="JPEG", quality=90)
-            return result.getvalue()
+            return ImageOps.exif_transpose(original).convert("RGB")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
         raise ImageInputError("Nie udało się odczytać obrazu. Wybierz poprawny JPEG, PNG lub WebP.") from error
+
+
+def jpeg_preview(image: Image.Image, max_edge: int) -> bytes:
+    image.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)
+    result = io.BytesIO()
+    image.save(result, format="JPEG", quality=90)
+    return result.getvalue()
+
+
+def prepare_image(data: bytes, decoded: list[str] | None = None) -> bytes:
+    image = open_photo(data)
+    if decoded is not None:
+        decoded.extend(retail_barcodes(image))
+    return jpeg_preview(image, MAX_EDGE)
+
+
+def scan_barcodes(images: list[bytes]) -> dict:
+    """Scan original photos without invoking the vision model."""
+    choices = {}
+    for data in images:
+        image = open_photo(data)
+        for region in barcode_regions(image):
+            conflict = len(region["codes"]) > 1
+            for key, value in region["codes"].items():
+                previous = choices.get(key)
+                if previous and (not previous["conflict"] or conflict):
+                    continue
+                preview = None
+                if region["box"] and len(choices) < 16:
+                    preview = base64.b64encode(jpeg_preview(barcode_crop(image, region["box"]), 480)).decode("ascii")
+                choices[key] = {"value": value, "conflict": conflict, "preview": preview}
+    return {"codes": list(choices.values())}
 
 
 def read_vision(client: httpx.Client, base_url: str, model: str, images: list[bytes]) -> dict:

@@ -5,6 +5,7 @@ import io
 import os
 import sqlite3
 import tempfile
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -16,10 +17,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from .db import Database
-from .lookup import LookupInput, resolve
+from .catalog import catalog_lookup, model_reference
+from .lookup import LookupInput
 from .ollama import ModelOutputError
 from .schemas import CreateItem, EditItem, Kind, LookupBody, Status
-from .vision import MAX_IMAGE_BYTES, MAX_IMAGES, MAX_UPLOAD_BYTES, ImageInputError, read_vision, validate_vision
+from .vision import MAX_IMAGE_BYTES, MAX_IMAGES, MAX_UPLOAD_BYTES, ImageInputError, read_vision, scan_barcodes, validate_vision
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -47,7 +49,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         # JSON-only mutations, except the dedicated bounded multipart photo upload.
         if request.method in ("POST", "PATCH", "PUT") and request.url.path.startswith("/api/"):
             content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
-            if request.method == "POST" and request.url.path == "/api/identify-image":
+            if request.method == "POST" and request.url.path in ("/api/identify-image", "/api/scan-barcodes"):
                 if content_type != "multipart/form-data":
                     return Response(status_code=415)
                 try:
@@ -104,6 +106,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 product_id=body.product_id,
                 identifiers=[identifier.model_dump(mode="json") for identifier in body.identifiers],
                 sources=[source.model_dump(mode="json") for source in body.sources],
+                confirmed_gtin=body.confirmed_gtin,
             )
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
@@ -136,6 +139,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/lookup")
     def lookup(body: LookupBody):
+        started = time.monotonic()
         try:
             request = LookupInput(**body.model_dump(exclude={"online"}))
         except ValueError as error:
@@ -143,29 +147,62 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         db = database()
         code = request.gtin or request.model_code or request.disc_code
         kind = "gtin" if request.gtin else "model_code" if request.model_code else "disc_serial"
-        exact = db.find_identifier(kind, code) if code else []
-        exact = [product for product in exact if not request.platform or product["platform"] == request.platform]
+        known = db.find_identifier(kind, code) if code else []
+        exact = [product for product in known if not request.platform or product["platform"] == request.platform]
         probable = db.find_products(request.name, request.platform) if request.name else []
         exact_ids = {product["id"] for product in exact}
         local = [dict(product, status="exact" if product["id"] in exact_ids else "probable") for product in exact + [p for p in probable if p["id"] not in exact_ids]]
-        output = {"local_candidates": local, "candidates": [], "sources": [], "warnings": [], "status": "exact" if exact else "probable" if local else "unrecognized", "elapsed_s": 0.0}
-        if exact or not body.online:
+        verified = len(exact) == 1 and exact[0]["identifier_verified"]
+        outcome = ("conflict" if len(exact) > 1 or (known and not exact) else
+                   "matched" if verified else "unresolved" if local else "not_found")
+        status = "exact" if exact else "probable" if local else "unrecognized"
+        output = {"local_candidates": local, "candidates": [], "sources": [], "warnings": [],
+                  "status": status, "outcome": outcome, "scope": "local", "elapsed_s": 0.0,
+                  "checks": [{"source": "GameVault", "kind": "local", "state": outcome}]}
+        if known and not exact:
+            output["warnings"].append("Kod występuje w katalogu dla innej platformy.")
+        if known:
             return output
-        searxng_url = os.getenv("SEARXNG_URL", "")
-        ollama_url = os.getenv("OLLAMA_URL", "")
-        if not searxng_url or not ollama_url:
-            output["warnings"].append("Wyszukiwanie internetowe nie jest skonfigurowane. Nadal możesz dodać produkt ręcznie.")
+        reference = model_reference(request.model_code) if request.model_code else None
+        if reference:
+            candidate, source = reference
+            conflict = request.platform and candidate["platform"] != request.platform
+            output.update(candidates=[] if conflict else [candidate], sources=[source],
+                          status="unrecognized" if conflict else "exact", outcome="conflict" if conflict else "matched")
+            output["checks"].append({"source": "Lista modeli", "kind": "local", "state": output["outcome"]})
+            if conflict:
+                output["warnings"].append("Numer modelu jest przypisany do innej platformy.")
             return output
+        if not body.online:
+            return output
+        output["scope"] = "online"
         try:
             with httpx.Client(timeout=12) as client:
-                remote = resolve(request, client, searxng_url, ollama_url, os.getenv("OLLAMA_MODEL", "qwen3-vl:8b"))
+                remote = catalog_lookup(client, request)
         except OSError:
             output["warnings"].append("Nie można uruchomić klienta HTTP. Dodawanie ręczne pozostaje dostępne.")
+            output["outcome"] = "unavailable"
             return output
+        remote["checks"] = output["checks"] + remote["checks"]
         output.update(remote)
+        output["elapsed_s"] = round(time.monotonic() - started, 3)
         if output["status"] == "unrecognized" and local:
             output["status"] = "probable"
         return output
+
+    @app.post("/api/scan-barcodes")
+    def scan_images(images: Annotated[list[UploadFile], File(description="Zdjęcia kodu EAN/UPC")]):
+        try:
+            if not 1 <= len(images) <= MAX_IMAGES:
+                raise ImageInputError("Wybierz od jednego do czterech zdjęć.")
+            return scan_barcodes([image.file.read(MAX_IMAGE_BYTES + 1) for image in images])
+        except ImageInputError as error:
+            raise HTTPException(422, str(error)) from error
+        except ImportError:
+            raise HTTPException(503, "Dekoder EAN/UPC jest niedostępny.") from None
+        finally:
+            for image in images:
+                image.file.close()
 
     @app.post("/api/identify-image")
     def identify_image(images: Annotated[list[UploadFile], File(description="Zdjęcia tego samego egzemplarza")]):
@@ -191,7 +228,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/export.csv")
     def export_csv():
-        columns = ("id", "title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "status", "has_disc", "has_box", "has_manual", "condition", "serial_number", "production_code", "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "identifiers", "sources")
+        columns = ("id", "title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "status", "has_disc", "has_box", "has_manual", "condition", "serial_number", "production_code", "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "identifiers", "sources", "from_bundle")
         stream = io.StringIO(newline="")
         writer = csv.DictWriter(stream, fieldnames=columns)
         writer.writeheader()

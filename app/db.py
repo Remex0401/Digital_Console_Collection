@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .identifiers import normalize_code, normalize_gtin
+from .lookup import title_key
 
 
 SCHEMA = """
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS collection (
     has_disc INTEGER CHECK(has_disc IN (0, 1)),
     has_box INTEGER CHECK(has_box IN (0, 1)),
     has_manual INTEGER CHECK(has_manual IN (0, 1)),
+    from_bundle INTEGER NOT NULL DEFAULT 0 CHECK(from_bundle IN (0, 1)),
     condition TEXT,
     serial_number TEXT,
     production_code TEXT,
@@ -77,7 +79,7 @@ PRODUCT_FIELDS = frozenset((
     "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "cover_path", "igdb_id",
 ))
 ITEM_FIELDS = frozenset((
-    "status", "has_disc", "has_box", "has_manual", "condition", "serial_number", "production_code",
+    "status", "has_disc", "has_box", "has_manual", "from_bundle", "condition", "serial_number", "production_code",
     "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "own_photo_path",
 ))
 IDENTIFIER_TYPES = frozenset(("ean13", "upc", "gtin", "disc_serial", "model_code", "manufacturer_product_code"))
@@ -108,12 +110,16 @@ class Database:
         with self.connect() as connection:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.executescript(SCHEMA)
+            connection.execute("BEGIN IMMEDIATE")
+            if "from_bundle" not in {row["name"] for row in connection.execute("PRAGMA table_info(collection)")}:
+                connection.execute("ALTER TABLE collection ADD COLUMN from_bundle INTEGER NOT NULL DEFAULT 0 CHECK(from_bundle IN (0, 1))")
 
     @contextmanager
     def connect(self):
         connection = sqlite3.connect(self.path, timeout=5)
         connection.row_factory = sqlite3.Row
         connection.create_function("casefold", 1, lambda value: (value or "").casefold(), deterministic=True)
+        connection.create_function("title_key", 1, title_key, deterministic=True)
         connection.create_function("code_key", 1, lambda value: re.sub(r"[^A-Z0-9]", "", (value or "").upper()), deterministic=True)
         connection.execute("PRAGMA foreign_keys=ON")
         try:
@@ -130,7 +136,8 @@ class Database:
         return connection.execute(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", tuple(data.values())).lastrowid
 
     def add_item(self, item: dict, *, product: dict | None = None, product_id: int | None = None,
-                 identifiers: list[dict] | None = None, sources: list[dict] | None = None) -> int:
+                 identifiers: list[dict] | None = None, sources: list[dict] | None = None,
+                 confirmed_gtin: str | None = None) -> int:
         """Create a copy and optionally its product in one transaction."""
         if (product is None) == (product_id is None):
             raise ValueError("Podaj nowy produkt albo ID istniejącego produktu.")
@@ -150,6 +157,17 @@ class Database:
                 for source in sources or []:
                     source = fields(source, frozenset(("url", "title", "verified_at", "notes")))
                     self._insert(connection, "sources", {"product_id": product_id, **source})
+            elif confirmed_gtin is not None:
+                canonical = normalize_gtin(confirmed_gtin)
+                result = connection.execute(
+                    "UPDATE identifiers SET verified=1 WHERE product_id=? AND canonical_value=? AND type IN ('gtin','ean13','upc')",
+                    (product_id, canonical),
+                )
+                if not result.rowcount:
+                    self._insert(connection, "identifiers", {
+                        "product_id": product_id, "type": "gtin", "value": confirmed_gtin,
+                        "canonical_value": canonical, "verified": True,
+                    })
             return self._insert(connection, "collection", {"product_id": product_id, **item})
 
     def get_item(self, item_id: int) -> dict | None:
@@ -181,13 +199,13 @@ class Database:
     def find_identifier(self, kind: str, value: str) -> list[dict]:
         canonical = canonical_identifier(kind, value)
         if kind in ("gtin", "ean13", "upc"):
-            sql = "SELECT DISTINCT p.* FROM products p JOIN identifiers i ON p.id=i.product_id WHERE i.type IN ('gtin','ean13','upc') AND i.canonical_value=?"
+            sql = "SELECT p.*, MAX(i.verified) AS identifier_verified FROM products p JOIN identifiers i ON p.id=i.product_id WHERE i.type IN ('gtin','ean13','upc') AND i.canonical_value=? GROUP BY p.id"
             params = (canonical,)
         elif kind == "model_code":
-            sql = "SELECT DISTINCT p.* FROM products p LEFT JOIN identifiers i ON p.id=i.product_id WHERE code_key(p.model_code)=? OR (i.type=? AND i.canonical_value=?)"
-            params = (canonical, kind, canonical)
+            sql = "SELECT p.*, COALESCE(MAX(i.verified), 0) AS identifier_verified FROM products p LEFT JOIN identifiers i ON p.id=i.product_id AND i.type=? AND i.canonical_value=? WHERE code_key(p.model_code)=? OR i.id IS NOT NULL GROUP BY p.id"
+            params = (kind, canonical, canonical)
         else:
-            sql = "SELECT DISTINCT p.* FROM products p JOIN identifiers i ON p.id=i.product_id WHERE i.type=? AND i.canonical_value=?"
+            sql = "SELECT p.*, MAX(i.verified) AS identifier_verified FROM products p JOIN identifiers i ON p.id=i.product_id WHERE i.type=? AND i.canonical_value=? GROUP BY p.id"
             params = (kind, canonical)
         with self.connect() as connection:
             return [dict(row) for row in connection.execute(sql + " ORDER BY p.id", params)]
@@ -196,8 +214,8 @@ class Database:
         """Search cached releases, including those with no owned copy."""
         with self.connect() as connection:
             rows = connection.execute(
-                "SELECT * FROM products WHERE instr(casefold(title), casefold(?)) > 0 AND (?='' OR platform=?) ORDER BY casefold(title), id",
-                (title, platform, platform),
+                "SELECT * FROM products WHERE title_key(?) <> '' AND instr(title_key(title), title_key(?)) > 0 AND (?='' OR platform=?) ORDER BY casefold(title), id",
+                (title, title, platform, platform),
             )
             return [dict(row) for row in rows]
 
