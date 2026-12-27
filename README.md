@@ -1,44 +1,37 @@
 # Digital Console Collection (GameVault)
 
-Self-hostowana aplikacja do katalogowania fizycznych gier, konsol i akcesoriów. Początkowo PlayStation; docelowo PWA, SQLite i rozpoznawanie kodów oraz zdjęć z lokalnym AI.
+GameVault is a self-hosted catalogue for physical games, consoles, and accessories, with a focus on PlayStation. It uses FastAPI, SQLite, and a responsive web interface.
 
-## Stan projektu
+- Scan EAN and UPC barcodes from photos with ZXing-C++. Search by barcode, title, disc code, or hardware model number.
+- Use the local catalogue offline. Configure SearXNG, UPCitemdb, or IGDB for online results. Ollama is optional and can read hardware labels from photos.
+- Track releases separately from owned or wishlisted copies. A release stays in the catalogue after its last copy is removed.
+- Display game covers and reference photos, edit catalogue entries, and export a CSV or a consistent SQLite backup.
 
-MVP katalogowania wykorzystuje FastAPI, SQLite, responsywny interfejs webowy i Docker Compose. Formularz obsługuje lokalny odczyt EAN/UPC ze zdjęć, wyszukiwanie w katalogu i opcjonalne zapytania do źródeł online. Ollama służy do opcjonalnej analizy etykiet. PWA i przechowywanie zdjęć kolekcji pozostają do wykonania.
+## Run with Docker Compose
 
-- GTIN (EAN/UPC), kody wydania, numery modeli, nazwy i platformy.
-- SearXNG zwraca źródła i propozycje po nazwie. Opcjonalne katalogi zwracają dane produktu.
-- Zgodne identyfikatory, propozycje i sprzeczne wyniki mają oddzielne oznaczenia. Dane trafiają do kolekcji po zapisaniu formularza.
-- Obsługa niepoprawnego kodu, braku dowodów, sprzecznych kandydatów i awarii usług.
-- Pełne numery seryjne egzemplarzy nie są wejściem resolvera. Nie podawaj ich w polach publicznych identyfikatorów ani nazw.
-- SQLite: oddzielne wydania i egzemplarze, identyfikatory, źródła, lista życzeń, filtrowanie, wyszukiwanie lokalne, dodawanie/edycja/usuwanie. Transakcje, WAL, klucze obce i parametryzowane zapytania. Usunięcie egzemplarza nie usuwa zapamiętanego wydania.
-- Eksport CSV i spójna kopia SQLite dostępne z interfejsu. Edycja danych wspólnego wydania wymaga potwierdzenia w interfejsie.
-
-## Docker Compose (zalecane)
-
-Przenieś katalog repozytorium na maszynę wirtualną z Docker Engine i pluginem Compose. Na start AI nie jest wymagane:
+Install Docker Engine and the Compose plugin, then run these commands from the repository:
 
 ```bash
 docker compose up -d --build gamevault
-docker compose ps
-curl http://127.0.0.1:8000/api/health
+docker compose ps gamevault
+curl -fsS http://127.0.0.1:8000/api/health
 ```
 
-Otwórz `http://127.0.0.1:8000` na hoście. Domyślnie port jest dostępny wyłącznie na lokalnym interfejsie VM; z komputera połączonego przez SSH:
+Open `http://127.0.0.1:8000` on the Docker host. By default, GameVault listens on loopback. To open it from another computer through SSH, run this command on that computer and visit `http://localhost:8000`:
 
 ```bash
-ssh -L 8000:127.0.0.1:8000 UZYTKOWNIK@IP_VM
+ssh -L 8000:127.0.0.1:8000 USER@DOCKER_HOST
 ```
 
-Następnie otwórz `http://localhost:8000` na komputerze. Na potrzeby dalszego wdrożenia ustawimy zabezpieczony dostęp HTTPS (Cloudflare Access albo prywatny VPN z odpowiednią kontrolą dostępu). Aplikacja nie ma jeszcze własnego logowania. Nie wystawiaj jej portu bezpośrednio do internetu ani niezaufanej sieci. `APP_BIND` i `APP_PORT` można zmienić w `.env`, jeśli świadomie konfigurujesz prywatny dostęp.
+For direct access from a trusted LAN, set `APP_BIND` in `.env` to the Docker host's LAN IP and run `docker compose up -d gamevault` again. Open `http://HOST_LAN_IP:8000`. Set `APP_PORT` to use a different host port. GameVault has no built-in sign-in, so restrict access to a trusted network or use an authenticated gateway.
 
-SQLite znajduje się w trwałym wolumenie `gamevault-data` pod `/data/gamevault.sqlite3`. Aktualizacja obrazu przez `docker compose up -d --build` nie usuwa wolumenu. **Nie używaj `docker compose down -v`, jeśli chcesz zachować dane.**
+SQLite lives in the `gamevault-data` volume at `/data/gamevault.sqlite3`. Rebuilding the image preserves this volume. Use `docker compose down` to stop the stack while keeping the data. The `-v` flag removes named volumes.
 
-### Kopia i migracja
+### Back up and restore
 
-Przycisk „Kopia bazy” pobiera spójny plik SQLite za pomocą Online Backup API (uwzględnia dane zatwierdzone w WAL). Na tym etapie nie ma jeszcze zapisanych zdjęć. Plik bazy zawiera prywatne dane kolekcji, w tym numery seryjne.
+The **Database backup** button, labelled **Kopia bazy** in the Polish interface, downloads a consistent SQLite snapshot, including transactions committed to the WAL. The backup contains private collection data, including any saved serial numbers. It stores cover URLs alongside catalogue records. Uploaded scan photos are used for identification and discarded.
 
-Na **nowej** VM z pustym wolumenem, po przeniesieniu repozytorium i pliku `gamevault-backup.sqlite3`:
+To restore `gamevault-backup.sqlite3` on a new host with an empty volume, place the backup in the repository directory and run:
 
 ```bash
 docker compose build gamevault
@@ -48,74 +41,75 @@ docker compose run --rm --no-deps --user root \
 docker compose up -d gamevault
 ```
 
-Polecenie celowo nie nadpisuje istniejącej bazy. Przed przywróceniem na używanym serwerze należy zabezpieczyć jego dane i osobno zaplanować odtworzenie. Po migracji sprawdź liczbę egzemplarzy oraz kilka rekordów.
+The restore command stops if the destination database already exists. Before restoring on a server that has an existing collection, back up that collection separately. After a restore, check the collection count and a few individual records.
 
-### Włączenie wyszukiwania internetowego
+### Configure online lookup
 
-Skopiuj `.env.example` do `.env`, ustaw `SEARXNG_SECRET` na losową wartość (np. `openssl rand -hex 32`), podaj rzeczywisty prywatny `OLLAMA_URL` i uruchom profil `lookup`:
+For a new configuration, copy `.env.example` to `.env`. To start the bundled SearXNG service, set `SEARXNG_SECRET` to a random value, for example the output of `openssl rand -hex 32`, and run:
 
 ```bash
 docker compose --profile lookup up -d --build
 docker compose ps
 ```
 
-SearXNG jest dostępny dla aplikacji pod `http://searxng:8080`. Lokalny katalog działa samodzielnie. Przycisk „Sprawdź online” uruchamia zapytania do skonfigurowanych źródeł. Wybór propozycji i zapis wydania wymagają decyzji użytkownika.
+GameVault reaches the bundled SearXNG instance at `http://searxng:8080`. If you already run SearXNG, set `SEARXNG_URL` to an address reachable from the GameVault container and start just the `gamevault` service. Keep the SearXNG port on a private network or use an SSH tunnel.
 
-Jeśli masz już własną instancję SearXNG, ustaw jej adres osiągalny z kontenera w `SEARXNG_URL` i podaj prywatny `OLLAMA_URL`. Wtedy uruchom wyłącznie `docker compose up -d gamevault`, bez profilu `lookup`. Dostęp można zapewnić za pomocą tunelu SSH wiązanego do interfejsu mostu Docker, bez wystawiania API usług na całą sieć lokalną. Tunel testowy należy później zastąpić trwałą usługą z kontrolowanym dostępem.
-
-### Dodawanie ze zdjęcia
-
-1. Kliknij „Dodaj egzemplarz”, następnie „Zrób zdjęcie” lub „Wybierz zdjęcia”.
-2. Sfotografuj przód okładki gry lub etykietę sprzętu z napisem MODEL / MODEL NO. Dodatkowe ujęcie całego przedmiotu lub kodu handlowego pomaga w identyfikacji.
-3. Kliknij „Skanuj EAN/UPC”. ZXing-C++ sprawdzi zdjęcie lokalnie bez Ollamy i wyświetli cyfry. Przy jednym odczycie aplikacja wyszuka kod w lokalnym katalogu. Przy kilku odczytach wybierz kod z właściwego opakowania. Opcja „Odczytaj etykietę przez AI” służy do odczytu danych ze zdjęcia sprzętu.
-4. Jeśli kodu brakuje w katalogu, wybierz „Sprawdź online” lub „Szukaj po nazwie”. Aplikacja zachowuje odczytany numer i pokazuje zakres sprawdzenia. Po ręcznym wyborze wydania możesz potwierdzić powiązanie numeru z grą. Egzemplarz z zestawu można zapisać bez kodu.
-
-Zwykły skan i wyszukiwarka nie wymagają Ollamy. SearXNG dostarcza odnośniki do sprawdzenia i propozycje po nazwie. Opcjonalnie ustaw `UPCITEMDB_ENABLED=1`, aby sprawdzać kody w UPCitemdb, lub podaj `IGDB_CLIENT_ID` i ważny `IGDB_ACCESS_TOKEN`, aby wyszukiwać gry przez IGDB. Włączone usługi są odpytywane po wybraniu „Sprawdź online”. Wyszukiwarka po EAN wysyła sam kod.
-
-Wyniki IGDB zawierające okładkę pokazują miniaturę. Wybór wyniku uzupełnia pole adresu okładki, które można zmienić lub wyczyścić w dodatkowych danych wydania. Miniatury sprzętu z dołączonej listy modeli działają lokalnie. Pod kolekcją znajduje się lista źródeł i licencji zdjęć.
-
-Obsługiwane są maksymalnie cztery zdjęcia jednego przedmiotu w formacie JPEG, PNG lub WebP (12 MB i 40 megapikseli na plik, 32 MB na żądanie). Serwer sprawdza rzeczywisty format, orientację EXIF, zmniejsza obraz i usuwa metadane przed przekazaniem do lokalnego modelu. Pliki HEIC nie są jeszcze obsługiwane. Zdjęcia służą obecnie wyłącznie do identyfikacji i nie są zapisywane. Numer seryjny pozostaje w danych egzemplarza; nie jest parametrem wyszukiwania. Odczyt z AI jest sugestią, a nie automatycznym potwierdzeniem autentyczności etykiety, wydania lub sprzętu.
-
-## Uruchomienie bez Dockera
-
-Wymagania: Python 3.12+. SearXNG i Ollama są opcjonalne dla ręcznego katalogowania.
+To verify the bundled service from the Docker host:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # Linux
-python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
-```
-
-Na Windows w PowerShell zamiast aktywacji `source` użyj `.\.venv\Scripts\Activate.ps1` lub uruchamiaj bezpośrednio `.\.venv\Scripts\python.exe`. Bez zmiennej `DATA_DIR` lokalna baza znajdzie się w `data/gamevault.sqlite3`.
-
-### SearXNG
-
-Na hoście Docker skopiuj `.env.example` do `.env`, ustaw losowy `SEARXNG_SECRET` (np. `openssl rand -hex 32`), następnie:
-
-```bash
-docker compose --profile lookup up -d searxng
 curl -G 'http://127.0.0.1:8080/search' \
   --data-urlencode 'q="5035224064908"' \
   --data-urlencode 'format=json'
 ```
 
-Port jest przypisany tylko do loopback. Aplikacja i SearXNG komunikują się przez prywatną sieć Compose. Jeśli resolver jest uruchamiany na innym komputerze, użyj tunelu SSH lub uruchom go na hoście Docker. Nie wystawiaj niezabezpieczonego SearXNG publicznie.
+Optional catalogue sources:
 
-### Ollama
+- Set `UPCITEMDB_ENABLED=1` to look up EAN and UPC codes in UPCitemdb.
+- Set `IGDB_CLIENT_ID` and a valid `IGDB_ACCESS_TOKEN` to look up games by name in IGDB. Results can include cover art.
 
-Na VM z przydzieloną kartą RTX 5060 Ti 16 GB sprawdź sterownik i dostępność modelu:
+GameVault queries online sources when you select **Sprawdź online**. For EAN lookups it sends the public barcode. Serial numbers belong in the private copy details. An online result is a suggestion you can review before saving.
+
+### Add a copy from photos
+
+1. Select **Dodaj egzemplarz**, then **Zrób zdjęcie** or **Wybierz zdjęcia**.
+2. Photograph the barcode on the game box or the **MODEL / MODEL NO.** label on the hardware.
+3. Select **Skanuj EAN/UPC**. ZXing runs locally and shows the digits it reads. GameVault checks the local catalogue when it finds one code. If it finds several, select the code from the correct package. To read a hardware label with Ollama, use **Odczytaj etykietę przez AI**.
+4. If the code has no local match, select **Sprawdź online** to search online or **Szukaj po nazwie** to search by title. Select a result to fill the form, check the details, and save. You can save a copy from a bundle even if it has no barcode.
+
+The app accepts up to four JPEG, PNG, or WebP photos per request, with a limit of 12 MB and 40 megapixels per file and 32 MB per request. GameVault validates the format and EXIF orientation. It resizes images and removes metadata before sending them to the optional local model. AI label readings are suggestions.
+
+### Covers and hardware photos
+
+Selecting an IGDB result with a cover fills in its cover URL. You can also paste a direct IGDB cover URL into **Adres okładki lub zdjęcia katalogowego** under **Więcej danych wydania** for an existing release. Adding or removing a cover changes the release shared by its copies. The app includes reference photos for selected hardware models and lists their sources and licences below the collection. Cards use category icons when artwork is unavailable.
+
+### Optional Ollama setup
+
+Barcode scanning and regular catalogue lookup run without Ollama. For label recognition, set `OLLAMA_URL` to the private API address reachable from GameVault. Set `OLLAMA_MODEL` if you use a model other than the default. On the machine running Ollama:
 
 ```bash
-nvidia-smi
 ollama pull qwen3-vl:8b
 ollama list
-curl http://127.0.0.1:11434/api/tags
+curl -fsS http://127.0.0.1:11434/api/tags
 ```
 
-Ollama powinna być osiągalna z hosta aplikacji wyłącznie w prywatnej sieci. Adres panelu OpenWebUI nie jest automatycznie adresem API Ollamy; trzeba ustalić faktyczny adres backendu i jego konfigurację. Nie publikuj portu 11434 w internecie. Po pierwszym zapytaniu sprawdź `ollama ps` oraz `nvidia-smi`.
+Keep the Ollama API on a private network. If you also use Open WebUI, configure GameVault with the Ollama API address. After a request, `ollama ps` shows which model is running.
 
-### Przykładowe zapytania
+## Run without Docker
+
+Use Python 3.12 or later:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+On Windows PowerShell, activate with `.\.venv\Scripts\Activate.ps1` or run `.\.venv\Scripts\python.exe` directly. The default database path is `data/gamevault.sqlite3`. Set `DATA_DIR` to store it elsewhere.
+
+### Experimental command-line lookup
+
+The separate research CLI uses SearXNG and Ollama. The web form uses the catalogue workflow described above.
 
 ```bash
 python -m app.lookup --gtin 5035224064908 --ollama-url http://OLLAMA_IP:11434
@@ -123,44 +117,41 @@ python -m app.lookup --brand Sony --name "PlayStation 5" --model-code CFI-1016A 
 python -m app.lookup --name "Need for Speed ProStreet" --platform PS2 --ollama-url http://OLLAMA_IP:11434
 ```
 
-Adresy usług i model można zmienić przez `--searxng-url`, `--ollama-url`, `--ollama-model` lub zmienne środowiskowe `SEARXNG_URL`, `OLLAMA_URL`, `OLLAMA_MODEL`. Plik `.env` jest używany przez Compose; CLI nie wczytuje go automatycznie.
+Use `--searxng-url`, `--ollama-url`, and `--ollama-model` or the environment variables `SEARXNG_URL`, `OLLAMA_URL`, and `OLLAMA_MODEL`. Compose reads `.env`. The Python CLI reads the process environment.
 
-Statusy: `exact` — źródło zawiera identyfikator, nazwę oraz, jeśli dotyczy, platformę; `probable` — nazwa/platforma mają potwierdzenie, lecz dokładny identyfikator nie; `unrecognized` — brak wystarczających dowodów, sprzeczność lub niedostępność usług. Status exact nie potwierdza samodzielnie języka, edycji opakowania ani oryginalności sprzętu. Fragmenty wyszukiwarki mogą być niedokładne, dlatego zatwierdzenie przez użytkownika pozostaje obowiązkowe.
+In the experimental CLI, `exact` means a source contains the identifier and supports the product name and platform where applicable. `probable` means there is partial evidence, and `unrecognized` covers missing evidence, conflicts, or unavailable services. Review sources before relying on a match for edition, language, or authenticity.
 
-## Testy
+## Tests
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-Testy resolvera używają kontrolowanych, syntetycznych odpowiedzi HTTP. Nie mierzą rzeczywistej skuteczności modelu ani indeksowania kodów w internecie. Testy bazy danych tworzą tymczasowy plik SQLite i sprawdzają zapis, odczyt po ponownym otwarciu, niezależne egzemplarze, edycję, filtrowanie, wyszukiwanie i wycofywanie transakcji.
-
-Testy HTTP wymagają pełnej instalacji `requirements.txt`. Na maszynie z Dockerem można uruchomić cały zestaw bez lokalnego Pythona i bez dostępu do AI:
+The test suite uses temporary SQLite databases, sample barcodes, and mocked HTTP responses. The tests verify application behaviour without measuring the coverage or accuracy of live search providers. To run the suite in Docker:
 
 ```bash
 docker compose build gamevault
 docker compose run --rm --no-deps -v "$(pwd)/tests:/app/tests:ro" gamevault python -m unittest discover -s tests -v
 ```
 
-Testy używają tymczasowych baz, nie zmieniają właściwej kolekcji. Na środowisku roboczym bez FastAPI testy HTTP są pomijane, a testy SQLite i resolvera pozostają wykonalne.
-
-Po skonfigurowaniu usług:
+To run the experimental resolver benchmark after configuring the services:
 
 ```bash
 python -m app.benchmark --ollama-url http://OLLAMA_IP:11434
 ```
 
-Zbiór `tests/reference_cases.json` zawiera osiem przypadków z planu projektu, bez indywidualnych numerów sprzętu ani zdjęć. Benchmark raportuje rozpoznanie nazwy/platformy na podstawie pierwszego najlepszego kandydata, potwierdzenie modeli, błędne wyniki, brak dopasowania, niedostępność usług, medianę i P95. Jest to początkowy test, nie reprezentatywny pomiar na całej kolekcji. Potrzebne będzie rozszerzenie zbioru i ręczna weryfikacja źródeł.
+The benchmark uses eight public cases in `tests/reference_cases.json`. It reports title and platform matches, confirmed models, incorrect results, missed matches, service failures, median latency, and 95th-percentile latency.
 
-## Kolejne etapy
+## Roadmap
 
-1. Uruchomienie kontenera na Proxmoxie, wykonanie testów HTTP i sprawdzenie interfejsu na telefonie.
-2. Konfiguracja Ollamy i SearXNG, wykonanie benchmarku.
-3. Testy zdjęć na rzeczywistych egzemplarzach, przechowywanie zdjęć, skaner kodów i PWA.
-4. Zabezpieczone wdrożenie i próba odtworzenia pełnego backupu (w przyszłości także zdjęć).
+- Test on a wider sample of physical releases and hardware models.
+- Add PWA support and storage for photos of individual copies.
+- Exercise backup restoration on a separate host and test private access on mobile devices.
 
-## Dokumentacja zewnętrzna
+## Further reading
 
 - [SearXNG Search API](https://docs.searxng.org/dev/search_api.html)
-- [Ollama Structured Outputs](https://docs.ollama.com/capabilities/structured-outputs)
-- [Qwen3-VL](https://ollama.com/library/qwen3-vl)
+- [UPCitemdb API](https://upcitemdb.com/api)
+- [IGDB API](https://api-docs.igdb.com/)
+- [Ollama structured outputs](https://docs.ollama.com/capabilities/structured-outputs)
+- [Qwen3-VL on Ollama](https://ollama.com/library/qwen3-vl)

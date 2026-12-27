@@ -159,6 +159,21 @@ class APITests(unittest.TestCase):
         self.assertEqual(image.status_code, 200)
         self.assertEqual(image.headers["content-type"], "image/webp")
 
+    def test_existing_product_can_use_a_bundled_reference_photo(self):
+        product = {"title": "PlayStation Move Sharp Shooter", "kind": "accessory", "platform": "PS3"}
+        new_item = self.client.post("/api/collection", json={"product": product}).json()
+        item_id = new_item["item"]["id"]
+        photo = "/images/models/sharp-shooter.webp"
+        result = self.client.patch(f"/api/collection/{item_id}", json={"product": {**product, "cover_path": photo}})
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()["product"]["image_kind"], "reference")
+        self.assertEqual(self.client.get("/api/collection").json()[0]["image_url"], photo)
+        self.assertEqual(self.client.get(photo).headers["content-type"], "image/webp")
+        denied = self.client.patch(f"/api/collection/{item_id}", json={
+            "product": {**product, "cover_path": "/images/models/unlisted.webp"},
+        })
+        self.assertEqual(denied.status_code, 422)
+
     def test_reference_models_work_offline(self):
         for code in ("SCPH-7502", "CECH-2004A", "CECH-ZCM1E", "CFI-1016A", "CUH-2016B", "CUH-ZDC1"):
             query = code.replace("-", " ")

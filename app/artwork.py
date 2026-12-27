@@ -14,8 +14,10 @@ MODEL_PHOTOS = {
     "CECHZCM1E": "ps-move",
     "CUH2016B": "ps4-slim",
     "CFI1016A": "ps5-disc",
+    "CECHYAZRA1E": "sharp-shooter",
 }
 MODEL_PHOTO_DIR = Path(__file__).parent / "static" / "images" / "models"
+MODEL_PHOTO_URLS = {f"/images/models/{asset}.webp" for asset in MODEL_PHOTOS.values()}
 
 
 def igdb_cover(image_id):
@@ -25,8 +27,8 @@ def igdb_cover(image_id):
 
 
 def validate_cover(value):
-    if value is not None and not IGDB_COVERS.fullmatch(value):
-        raise ValueError("Podaj bezpośredni adres okładki z images.igdb.com.")
+    if value is not None and value not in MODEL_PHOTO_URLS and not IGDB_COVERS.fullmatch(value):
+        raise ValueError("Podaj bezpośredni adres okładki z images.igdb.com lub zdjęcia z lokalnego katalogu.")
     return value
 
 
@@ -34,6 +36,8 @@ def product_artwork(product):
     cover = product.get("cover_path")
     if isinstance(cover, str) and IGDB_COVERS.fullmatch(cover):
         return dict(product, image_url=cover, image_kind="cover")
+    if isinstance(cover, str) and cover in MODEL_PHOTO_URLS and (MODEL_PHOTO_DIR / Path(cover).name).is_file():
+        return dict(product, image_url=cover, image_kind="reference")
     model = re.sub(r"[^A-Z0-9]", "", (product.get("model_code") or "").upper())
     asset = MODEL_PHOTOS.get(model)
     if product.get("kind") in ("console", "accessory") and asset and (MODEL_PHOTO_DIR / f"{asset}.webp").is_file():
