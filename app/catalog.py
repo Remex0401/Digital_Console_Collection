@@ -4,6 +4,7 @@ import json
 import os
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -13,31 +14,14 @@ from .identifiers import gtin_in_text, normalize_gtin
 from .lookup import PLATFORMS, LookupInput, canonical_platform, identifier_source, normalized, platform_in_text, search, title_key
 
 
-MODELS = {
-    "SCPH7502": ("SCPH-7502", "PlayStation", "console", "PS1",
-                 "https://manualmachine.com/sony/scph7502/14503476-instruction-manual/"),
-    "CECH2004A": ("CECH-2004A", "PlayStation 3 Slim", "console", "PS3",
-                  "https://fc.darty.com/notices/PDF/35249/manuel_1.pdf#page=1"),
-    "CECHZCM1E": ("CECH-ZCM1E", "PlayStation Move", "accessory", "PS3",
-                  "https://www.playstation.com/content/dam/global_pdc/en/corporate/support/manuals/accessories/ps3-accessories/cech-zcm1e-ps-move/CECH-ZCM1E_PS%20Move_IM%24en.pdf"),
-    "CFI1016A": ("CFI-1016A", "PlayStation 5", "console", "PS5",
-                 "https://www.playstation.com/en-gb/legal/ecodesign/"),
-    "CUH2016B": ("CUH-2016B", "PlayStation 4 Slim", "console", "PS4",
-                  "https://konsolowo.pl/222-cuh-2016"),
-    "CUHZDC1": ("CUH-ZDC1", "Stacja ładująca DUALSHOCK 4", "accessory", "PS4",
-                 "https://www.playstation.com/en-cy/legal/ecodesign/"),
-}
-GAME_BARCODES = {
-    "00711719243168": (
-        {"title": "Beyond: Two Souls", "platform": "PS3"},
-        {"title": "CeX — Beyond: Two Souls", "url": "https://pl.webuy.com/product-detail/?id=711719243168"},
-    ),
-    "05030917086922": (
-        {"title": "Call of Duty: Black Ops", "platform": "PS3", "region": "Polska", "disc_code": "BLES-01034"},
-        {"title": "SerialStation — Call of Duty: Black Ops (BLES-01034)",
-         "url": "https://serialstation.com/releases/29d3e178-1c75-4639-8724-a6d5a60c5f20"},
-    ),
-}
+with Path(os.getenv("REFERENCE_CATALOG_PATH") or Path(__file__).with_name("reference_catalog.json")).open(encoding="utf-8") as file:
+    _reference = json.load(file)
+MODELS = _reference["models"]
+GAME_BARCODES = _reference["game_barcodes"]
+
+for gtin in GAME_BARCODES:
+    if normalize_gtin(gtin) != gtin:
+        raise ValueError(f"Nieznormalizowany GTIN w katalogu referencyjnym ({gtin}).")
 
 
 def model_reference(code: str):
@@ -57,8 +41,43 @@ def barcode_reference(code: str):
         return None
     product, source = row
     return {
-        **product, "kind": "game", "status": "exact", "source_ids": [1],
+        "kind": "game", **product, "status": "exact", "source_ids": [1],
     }, {"id": 1, **source}
+
+
+def disc_references(code: str):
+    key = re.sub(r"[^A-Z0-9]", "", code.upper())
+    matches = [
+        (product, source) for product, source in GAME_BARCODES.values()
+        if product.get("disc_code") and re.sub(r"[^A-Z0-9]", "", product["disc_code"].upper()) == key
+    ]
+    # A disc can be shared by releases with different retail packaging.
+    return [({**product, "region": None, "kind": "game", "status": "exact", "source_ids": [index]},
+             {"id": index, **source}) for index, (product, source) in enumerate(matches, start=1)]
+
+
+def model_product_candidates(request, sources):
+    candidates = []
+    seen = set()
+    for source in sources:
+        path = urlsplit(source["url"]).path
+        if not re.match(r"^/(?:produkt|product|products|itm|item)/[^/]+", path, re.I):
+            continue
+        if not identifier_source(request, source):
+            continue
+        title = source["title"].strip()
+        key = title_key(title)
+        if not key or key in seen:
+            continue
+        excerpt = f'{title} {source["snippet"]}'
+        platforms = [platform for platform in PLATFORMS if platform_in_text(platform, excerpt)]
+        if request.platform and platforms and request.platform not in platforms:
+            continue
+        seen.add(key)
+        candidates.append({"title": title[:200], "kind": None, "model_code": request.model_code,
+                           "platform": request.platform or (platforms[0] if len(platforms) == 1 else None),
+                           "status": "probable", "source_ids": [source["id"]]})
+    return candidates
 
 
 def barcode_product_candidates(request, sources):
@@ -214,6 +233,8 @@ def catalog_lookup(client: httpx.Client, request: LookupInput) -> dict:
 
     if request.gtin and not candidates:
         candidates = barcode_product_candidates(request, sources)
+    if request.model_code and not candidates:
+        candidates = model_product_candidates(request, sources)
     if request.name and not (request.gtin or request.model_code or request.disc_code) and not candidates:
         key = title_key(request.name)
         seen = set()

@@ -30,5 +30,13 @@
   {
     "request": {"gtin": "711719782612"},
     "expected": {"titles": ["PlayStation VR", "PS VR", "PSVR"], "platform": "PS4", "kind": "bundle"}
+  },
+  {
+    "request": {"gtin": "5030917086922"},
+    "expected": {"titles": ["Call of Duty Black Ops"], "platform": "PS3", "kind": "game", "region": "Polska", "disc_code": "BLES-01034"}
+  },
+  {
+    "request": {"gtin": "0711719243168"},
+    "expected": {"titles": ["Beyond Two Souls"], "platform": "PS3", "kind": "game"}
   }
 ]

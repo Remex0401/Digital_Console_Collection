@@ -1,5 +1,7 @@
 """GameVault HTTP API and same-origin web interface."""
 
+import base64
+import binascii
 import csv
 import io
 import os
@@ -17,13 +19,13 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from .artwork import IGDB_IMAGE_HOST, product_artwork
-from .db import Database
-from .catalog import barcode_reference, catalog_lookup, model_reference
-from .lookup import LookupInput
+from .db import CatalogConflict, Database
+from .catalog import barcode_reference, catalog_lookup, disc_references, model_reference
+from .lookup import LookupInput, title_key
 from .ollama import ModelOutputError
 from .pricecharting import PriceCharting, PriceChartingError, valuation
-from .schemas import CreateItem, EditItem, Kind, LookupBody, Status, ValuationBody
-from .vision import MAX_IMAGE_BYTES, MAX_IMAGES, MAX_UPLOAD_BYTES, ImageInputError, read_vision, scan_barcodes, validate_vision
+from .schemas import BindGtin, CreateItem, DraftInput, EditItem, Kind, LookupBody, Status, ValuationBody
+from .vision import MAX_IMAGE_BYTES, MAX_IMAGES, MAX_UPLOAD_BYTES, ImageInputError, jpeg_preview, open_photo, read_vision, scan_barcodes, validate_vision
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -52,7 +54,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         # JSON-only mutations, except the dedicated bounded multipart photo upload.
         if request.method in ("POST", "PATCH", "PUT") and request.url.path.startswith("/api/"):
             content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
-            if request.method == "POST" and request.url.path in ("/api/identify-image", "/api/scan-barcodes"):
+            if request.method == "POST" and (request.url.path in ("/api/identify-image", "/api/scan-barcodes")
+                    or request.url.path.startswith("/api/collection/") and request.url.path.endswith("/photo")):
                 if content_type != "multipart/form-data":
                     return Response(status_code=415)
                 try:
@@ -84,6 +87,9 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         if item is None:
             raise HTTPException(404, "Nie znaleziono egzemplarza.")
         item["product"] = product_artwork(item["product"])
+        item["valuation_available"] = bool(app.state.pricecharting.token)
+        item["igdb_available"] = bool(os.getenv("IGDB_CLIENT_ID") and os.getenv("IGDB_ACCESS_TOKEN"))
+        item["image_url"] = f"/api/collection/{item_id}/photo" if item["has_photo"] else item["product"]["image_url"]
         return item
 
     @app.get("/api/health")
@@ -95,11 +101,80 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.get("/api/collection")
     def collection(query: Annotated[str, Query(max_length=200)] = "", platform: Annotated[str, Query(max_length=160)] = "",
                    kind: Kind | None = None, status: Status | None = None):
-        return [product_artwork(item) for item in database().list_items(query=query, platform=platform, kind=kind or "", status=status or "")]
+        return [dict(item, image_url=f"/api/collection/{item['id']}/photo", image_kind="own")
+                if item["has_photo"] else product_artwork(item)
+                for item in database().list_items(query=query, platform=platform, kind=kind or "", status=status or "")]
 
     @app.get("/api/collection/{item_id}")
     def get_item(item_id: int):
         return item_or_404(item_id)
+
+    @app.get("/api/collection/{item_id}/photo")
+    def get_photo(item_id: int):
+        jpeg = database().get_photo(item_id)
+        if jpeg is None:
+            raise HTTPException(404, "Brak własnego zdjęcia.")
+        return Response(jpeg, media_type="image/jpeg")
+
+    @app.post("/api/collection/{item_id}/photo")
+    def save_photo(item_id: int, image: Annotated[UploadFile, File()]):
+        try:
+            jpeg = jpeg_preview(open_photo(image.file.read(MAX_IMAGE_BYTES + 1)), 960)
+            database().save_photo(item_id, jpeg)
+        except ImageInputError as error:
+            raise HTTPException(422, str(error)) from error
+        except sqlite3.IntegrityError as error:
+            raise HTTPException(404, "Nie znaleziono egzemplarza.") from error
+        finally:
+            image.file.close()
+        return item_or_404(item_id)
+
+    @app.delete("/api/collection/{item_id}/photo")
+    def remove_photo(item_id: int):
+        database().save_photo(item_id, None)
+        return item_or_404(item_id)
+
+    @app.get("/api/drafts")
+    def drafts():
+        return database().list_drafts()
+
+    @app.post("/api/drafts", status_code=201)
+    def save_draft(body: DraftInput):
+        try:
+            jpeg = jpeg_preview(open_photo(base64.b64decode(body.preview, validate=True)), 480) if body.preview else None
+        except (binascii.Error, ImageInputError) as error:
+            raise HTTPException(422, "Wycinek kodu nie jest poprawnym obrazem.") from error
+        return database().save_draft(body.gtin, body.title, body.platform, jpeg)
+
+    @app.get("/api/drafts/{draft_id}/photo")
+    def draft_photo(draft_id: int):
+        jpeg = database().get_draft_photo(draft_id)
+        if jpeg is None:
+            raise HTTPException(404, "Brak wycinka kodu szkicu.")
+        return Response(jpeg, media_type="image/jpeg")
+
+    @app.delete("/api/drafts/{draft_id}", status_code=204)
+    def delete_draft(draft_id: int):
+        database().delete_draft(draft_id)
+        return Response(status_code=204)
+
+    @app.post("/api/products/{product_id}/gtin", status_code=204)
+    def confirm_gtin(product_id: int, body: BindGtin):
+        try:
+            if not database().bind_gtin(product_id, body.gtin, body.replace_product_ids):
+                raise HTTPException(404, "Nie znaleziono wydania.")
+        except CatalogConflict as error:
+            raise HTTPException(409, str(error)) from error
+        return Response(status_code=204)
+
+    @app.delete("/api/products/{product_id}/gtin/{gtin}", status_code=204)
+    def remove_gtin(product_id: int, gtin: str):
+        try:
+            if not database().unbind_gtin(product_id, gtin):
+                raise HTTPException(404, "Nie znaleziono kodu wydania.")
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        return Response(status_code=204)
 
     @app.post("/api/collection/{item_id}/valuation")
     def item_valuation(item_id: int, body: ValuationBody):
@@ -123,7 +198,10 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 identifiers=[identifier.model_dump(mode="json") for identifier in body.identifiers],
                 sources=[source.model_dump(mode="json") for source in body.sources],
                 confirmed_gtin=body.confirmed_gtin,
+                draft_id=body.draft_id,
             )
+        except CatalogConflict as error:
+            raise HTTPException(409, str(error)) from error
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         except sqlite3.IntegrityError as error:
@@ -139,6 +217,8 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 product=body.product.model_dump(mode="json", exclude_unset=True) if body.product else None,
                 identifiers=[identifier.model_dump(mode="json") for identifier in body.identifiers] if body.identifiers is not None else None,
             )
+        except CatalogConflict as error:
+            raise HTTPException(409, str(error)) from error
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
         except sqlite3.IntegrityError as error:
@@ -175,24 +255,43 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         status = "exact" if exact else "probable" if local else "unrecognized"
         output = {"local_candidates": local, "candidates": [], "sources": [], "warnings": [],
                   "status": status, "outcome": outcome, "scope": "local", "elapsed_s": 0.0,
-                  "checks": [{"source": "GameVault", "kind": "local", "state": outcome}]}
+                  "checks": [{"source": "GameVault", "kind": "local", "state": outcome}],
+                  "assignments": [{"id": product["id"], "title": product["title"], "platform": product["platform"],
+                                   "owned_count": product["owned_count"]} for product in known]}
         if known and not exact:
             output["warnings"].append("Kod występuje w katalogu dla innej platformy.")
-        if known:
+        if verified and len(known) == 1:
             return output
         reference = barcode_reference(request.gtin) if request.gtin else None
         if request.model_code:
             reference = model_reference(request.model_code)
+        if request.disc_code:
+            releases = disc_references(request.disc_code)
+            if len(releases) > 1:
+                options = [product_artwork(candidate) for candidate, source in releases
+                           if not request.platform or candidate["platform"] == request.platform]
+                output.update(candidates=options, sources=[source for candidate, source in releases],
+                              outcome="conflict", status="probable" if options else status)
+                return output
+            reference = releases[0] if releases else None
         if reference:
             candidate, source = reference
             conflict = request.platform and candidate["platform"] != request.platform
-            output.update(candidates=[] if conflict else [product_artwork(candidate)], sources=[source],
-                          status="unrecognized" if conflict else "exact", outcome="conflict" if conflict else "matched")
-            reference_label = "Lista modeli" if request.model_code else "Potwierdzone EAN/UPC"
+            same = (len(known) == 1 and len(exact) == 1
+                    and title_key(exact[0]["title"]) == title_key(candidate["title"])
+                    and all(not exact[0].get(field) or not candidate.get(field) or exact[0][field] == candidate[field]
+                            for field in ("platform", "region", "edition", "model_code")))
+            if same and not conflict:
+                local[0]["reference_title"] = source["title"]
+            output.update(candidates=[] if conflict or same else [product_artwork(candidate)], sources=[source],
+                          status=status if conflict else "exact",
+                          outcome="conflict" if conflict or (known and not same) else "unresolved" if same else "matched")
+            reference_label = "Dane referencyjne"
             output["checks"].append({"source": reference_label, "kind": "local", "state": output["outcome"]})
             if conflict:
                 output["warnings"].append("Identyfikator jest przypisany do innej platformy.")
-            return output
+            if output["outcome"] == "matched" or same or not body.online:
+                return output
         if not body.online:
             return output
         output["scope"] = "online"
@@ -204,7 +303,19 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             output["outcome"] = "unavailable"
             return output
         remote["checks"] = output["checks"] + remote["checks"]
-        remote["candidates"] = [product_artwork(product) for product in remote["candidates"]]
+        if output["sources"]:
+            offset = max(source["id"] for source in output["sources"])
+            for source in remote["sources"]:
+                source["id"] += offset
+            for product in remote["candidates"]:
+                product["source_ids"] = [source_id + offset for source_id in product["source_ids"]]
+        remote["warnings"] = output["warnings"] + remote["warnings"]
+        remote["sources"] = output["sources"] + remote["sources"]
+        remote["candidates"] = output["candidates"] + [product_artwork(product) for product in remote["candidates"]]
+        if output["outcome"] == "conflict":
+            remote["outcome"] = "conflict"
+        elif local and remote["outcome"] == "not_found":
+            remote["outcome"] = "unresolved"
         output.update(remote)
         output["elapsed_s"] = round(time.monotonic() - started, 3)
         if output["status"] == "unrecognized" and local:
@@ -249,17 +360,11 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/export.csv")
     def export_csv():
-        columns = ("id", "title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "status", "has_disc", "has_box", "has_manual", "condition", "serial_number", "production_code", "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "identifiers", "sources", "from_bundle")
+        columns = ("id", "title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "status", "has_disc", "has_box", "has_manual", "condition", "serial_number", "production_code", "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "identifiers", "sources", "from_bundle", "manual_not_applicable")
         stream = io.StringIO(newline="")
         writer = csv.DictWriter(stream, fieldnames=columns)
         writer.writeheader()
-        for row in database().list_items():
-            detail = database().get_item(row["id"])
-            if detail is None:
-                continue
-            values = {**detail["product"], **detail["item"]}
-            values["identifiers"] = "; ".join(f'{identifier["type"]}: {identifier["value"]}' for identifier in detail["identifiers"])
-            values["sources"] = "; ".join(source["url"] for source in detail["sources"])
+        for values in database().export_rows():
             writer.writerow({column: csv_cell(values.get(column)) for column in columns})
         return Response(stream.getvalue().encode("utf-8-sig"), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="gamevault.csv"'})
 

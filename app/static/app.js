@@ -5,14 +5,15 @@ const form = $("item-form");
 const editor = $("editor");
 const kindNames = {game: "Gra", console: "Konsola", accessory: "Akcesorium", bundle: "Zestaw"};
 const identifierTypes = {gtin: "GTIN", ean13: "EAN-13", upc: "UPC-A", disc_serial: "Kod wydania", model_code: "Numer modelu", manufacturer_product_code: "Kod producenta"};
-const productFields = ["title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "cover_path"];
+const productFields = ["title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "cover_path", "igdb_id"];
 const itemFields = ["status", "condition", "serial_number", "production_code", "current_storage_gb", "purchase_date", "notes", "has_disc", "has_box", "has_manual"];
-const numericFields = new Set(["release_year", "factory_storage_gb", "current_storage_gb"]);
+const numericFields = new Set(["release_year", "factory_storage_gb", "current_storage_gb", "igdb_id"]);
 const booleanFields = new Set(["has_disc", "has_box", "has_manual"]);
 const priceFormat = new Intl.NumberFormat("pl-PL", {style: "currency", currency: "PLN"});
 const usdFormat = new Intl.NumberFormat("pl-PL", {style: "currency", currency: "USD"});
 
 let collection = [];
+let drafts = [];
 let activeStatus = "";
 let editingId = null;
 let existingProductId = null;
@@ -22,9 +23,11 @@ let lookupController = null;
 let photoController = null;
 let valuationController = null;
 let photoFiles = [];
-let scannedCode = null;
+let activeGtin = null;
+let barcodePreview = null;
 let recognizedCode = null;
-let selectedByName = false;
+let selectedSnapshot = null;
+let draftId = null;
 let editorEpoch = 0;
 let saving = false;
 const MAX_PHOTOS = 4;
@@ -103,7 +106,19 @@ function renderCollection() {
 
     const query = $("filter-query").value.trim().toLocaleLowerCase("pl");
     const kind = $("filter-kind").value;
-    const items = collection.filter(item => (!activeStatus || item.status === activeStatus) && (!kind || item.kind === kind) && (!platform.value || item.platform === platform.value) && (!query || `${item.title} ${item.edition || ""} ${item.model_code || ""}`.toLocaleLowerCase("pl").includes(query)));
+    const filter = $("filter-review").value;
+    const numericCode = validGtin(query) ? gtinKey(query) : "";
+    const code = query.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const items = collection.filter(item => {
+        const checks = {photo: !item.image_url, manual: item.has_manual === 0 && !item.manual_not_applicable,
+            bundle: item.from_bundle, code: item.identifiers.some(identifier => !identifier.verified)};
+        if ((activeStatus && item.status !== activeStatus) || (kind && item.kind !== kind)
+            || (platform.value && item.platform !== platform.value) || (filter && !checks[filter])) return false;
+        const title = [item.title, item.edition || "", item.model_code || ""].join(" ").toLocaleLowerCase("pl");
+        return !query || title.includes(query)
+            || Boolean(code && item.model_code?.replace(/[^A-Z0-9]/g, "") === code)
+            || item.identifiers.some(identifier => identifier.canonical_value === (isGtin(identifier.type) ? numericCode : code));
+    });
     $("result-count").textContent = `Wyniki: ${items.length} z ${collection.length}`;
 
     const cards = items.map(item => {
@@ -118,6 +133,11 @@ function renderCollection() {
         if (item.purchase_price_grosz !== null) bottom.append(node("span", "card-price", priceFormat.format(item.purchase_price_grosz / 100)));
         const info = node("div", "card-info");
         info.append(top, node("strong", "card-title", item.title), node("div", "card-meta", details), bottom);
+        if (item.kind === "game") {
+            const state = value => value == null ? "nie ustalono" : value ? "jest" : "brak";
+            info.append(node("div", "card-meta",
+                `Gra · ${state(item.has_disc)} · Pudełko · ${state(item.has_box)} · Instrukcja · ${item.manual_not_applicable ? "nie dotyczy" : state(item.has_manual)}`));
+        }
         card.append(thumbnail(item), info);
         card.addEventListener("click", () => openExisting(item.id));
         return card;
@@ -161,12 +181,17 @@ function resetEditor() {
     resetValuation();
     clearPhotos();
     form.reset();
+    syncManual();
+    $("find-cover").disabled = false;
     editingId = null;
     existingProductId = null;
     originalDetail = null;
-    scannedCode = null;
+    activeGtin = null;
+    barcodePreview = null;
     recognizedCode = null;
-    selectedByName = false;
+    draftId = null;
+    selectedSnapshot = null;
+    renderActiveGtin();
     selectedSources = [];
     $("lookup-results").replaceChildren();
     $("identifiers").replaceChildren();
@@ -176,6 +201,11 @@ function resetEditor() {
     $("product-fields").disabled = false;
     $("delete-item").hidden = true;
     $("copy-item").hidden = true;
+    $("own-item").hidden = true;
+    $("save-next").hidden = false;
+    $("add-shortcuts").hidden = false;
+    $("item-art").hidden = true;
+    $("cover-results").replaceChildren();
     $("editor-title").textContent = "Dodaj egzemplarz";
     $("editor-subtitle").textContent = "Wybierz produkt lub uzupełnij jego dane ręcznie.";
     $("save-item").textContent = "Zapisz egzemplarz";
@@ -211,6 +241,8 @@ async function openExisting(id) {
         setFormFields(productFields, detail.product);
         setFormFields(itemFields, detail.item);
         form.elements.namedItem("from_bundle").checked = Boolean(detail.item.from_bundle);
+        form.elements.namedItem("manual_not_applicable").checked = Boolean(detail.item.manual_not_applicable);
+        syncManual();
         form.elements.namedItem("purchase_price").value = detail.item.purchase_price_grosz === null ? "" : (detail.item.purchase_price_grosz / 100).toFixed(2);
         detail.identifiers.forEach(addIdentifier);
         $("lookup-section").hidden = true;
@@ -220,7 +252,12 @@ async function openExisting(id) {
         $("save-item").textContent = "Zapisz zmiany";
         $("delete-item").hidden = false;
         $("copy-item").hidden = false;
-        $("valuation-section").hidden = false;
+        $("valuation-section").hidden = !detail.valuation_available;
+        $("own-item").hidden = detail.item.status !== "wishlist";
+        $("save-next").hidden = true;
+        $("add-shortcuts").hidden = true;
+        $("item-art").hidden = false;
+        renderItemArt(detail);
         renderSources();
         notice("page-message");
         if (!editor.open) editor.showModal();
@@ -380,6 +417,8 @@ function readItem() {
     const price = form.elements.namedItem("purchase_price").value;
     item.purchase_price_grosz = price === "" ? null : Math.round(Number(price) * 100);
     item.from_bundle = form.elements.namedItem("from_bundle").checked;
+    item.manual_not_applicable = form.elements.namedItem("manual_not_applicable").checked;
+    if (item.manual_not_applicable) item.has_manual = null;
     return item;
 }
 
@@ -387,17 +426,66 @@ function mapIdentifiers(items) {
     return items.map(({type, value, verified, source_url}) => ({type, value, source_url: source_url || null, verified: Boolean(verified)}));
 }
 
-function selectLocal(product) {
+function gtinKey(value) {
+    return String(value || "").padStart(14, "0");
+}
+
+function validGtin(value) {
+    if (!/^(?:[0-9]{8}|[0-9]{12,14})$/.test(value)) return false;
+    const digits = [...value].map(Number).reverse();
+    return digits.reduce((sum, digit, index) => sum + digit * (index % 2 ? 3 : 1), 0) % 10 === 0;
+}
+
+function isGtin(type) {
+    return ["gtin", "ean13", "upc"].includes(type);
+}
+
+function releaseSignature() {
+    return JSON.stringify([readFields(productFields),
+        [...$("identifiers").querySelectorAll("input, select")].map(field => [field.value, field.checked]),
+        ...["serial_number", "production_code"].map(
+        name => form.elements.namedItem(name).value
+    )]);
+}
+
+function replaceRelease(keepLabel = false) {
+    const current = readFields(productFields);
+    const dirty = selectedSnapshot !== null ? selectedSnapshot !== releaseSignature()
+        : productFields.some(field => field !== "kind" && current[field] !== null) || $("identifiers").childElementCount > 0;
+    const privateData = !keepLabel && ["serial_number", "production_code"].some(name => form.elements.namedItem(name).value);
+    if ((dirty || privateData) && !window.confirm("Zmieni? produkt? Dane wydania i etykiety w formularzu zostan? zast?pione.")) return false;
+    clearRelease(keepLabel);
+    return true;
+}
+
+function clearRelease(keepLabel) {
+    detachProduct();
+    setFormFields(productFields, {kind: "game"});
+    if (!keepLabel) setFormFields(["serial_number", "production_code"], {});
+    $("identifiers").replaceChildren();
+    selectedSnapshot = null;
+    selectedSources = [];
+    $("confirm-gtin").checked = false;
+    renderSources();
+}
+
+function sameModel(candidate, request) {
+    const clean = value => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const model = clean(request?.model_code);
+    return Boolean(model && model === clean(candidate.model_code) && model === clean(form.elements.namedItem("model_code").value));
+}
+
+function selectLocal(product, request) {
+    if (!replaceRelease(sameModel(product, request))) return;
     disablePhotoChoices();
     setFormFields(productFields, product);
     existingProductId = product.id;
-    selectedSources = [];
-    $("identifiers").replaceChildren();
-    if (scannedCode) addIdentifier({type: "gtin", value: scannedCode, verified: false});
+    $("confirm-gtin").checked = Boolean(product.identifier_verified);
     $("product-fields").disabled = true;
     $("existing-product").hidden = false;
-    renderSources();
-    notice("form-message", "Wybrano wydanie z lokalnego katalogu.", true);
+    selectedSnapshot = releaseSignature();
+    const copies = product.owned_count ? ` Posiadane egzemplarze: ${product.owned_count}.` : "";
+    notice("form-message", "Wybrano wydanie z lokalnego katalogu." + copies, true);
 }
 
 function detachProduct() {
@@ -432,32 +520,18 @@ function renderSources() {
 }
 
 function selectRemote(candidate, result, request) {
+    const kind = candidate.kind || (request.model_code ? "accessory" : "game");
+    if (!replaceRelease(sameModel(candidate, request))) return;
     disablePhotoChoices();
-    detachProduct();
-    const previous = readFields(productFields);
-    selectedByName = Boolean(request.name);
-    setFormFields(productFields, {...previous, title: candidate.title, kind: candidate.kind || previous.kind,
-        platform: candidate.platform || previous.platform, model_code: candidate.model_code || previous.model_code,
-        manufacturer: candidate.manufacturer || previous.manufacturer, region: candidate.region || previous.region,
-        edition: candidate.edition || previous.edition, release_year: candidate.release_year || previous.release_year,
-        publisher: candidate.publisher || previous.publisher, cover_path: candidate.cover_path || null});
+    setFormFields(productFields, {...candidate, kind, platform: candidate.platform || request.platform});
     selectedSources = result.sources.filter(source => candidate.source_ids.includes(source.id));
-    const existing = Array.from($("identifiers").children, row => ({type: row.querySelector("select").value, value: row.querySelector("input").value.trim()}));
-    const addIfNew = (type, value) => {
-        if (!existing.some(identifier => identifier.type === type && identifier.value === value)) addIdentifier({type, value});
-    };
-    if (request.gtin) {
-        addIfNew("gtin", request.gtin);
-    } else if (request.disc_code) {
-        addIfNew("disc_serial", request.disc_code);
-    } else if (candidate.model_code) {
-        addIfNew("model_code", candidate.model_code);
+    if (candidate.disc_code || request.disc_code) {
+        addIdentifier({type: "disc_serial", value: candidate.disc_code || request.disc_code, verified: candidate.status === "exact"});
     }
-    if (candidate.disc_code && candidate.disc_code !== request.disc_code) {
-        addIfNew("disc_serial", candidate.disc_code);
-    }
+    $("confirm-gtin").checked = Boolean(request.gtin && candidate.status === "exact" && result.outcome === "matched");
     renderSources();
-    notice("form-message", "Uzupełniono formularz. Sprawdź dane przed zapisaniem.", true);
+    selectedSnapshot = releaseSignature();
+    notice("form-message", "Uzupe?niono formularz. Sprawd? dane przed zapisaniem.", true);
     form.elements.namedItem("title").focus();
 }
 
@@ -535,7 +609,8 @@ function disablePhotoChoices() {
 
 function applyPhotoDraft(draft) {
     cancelLookup();
-    detachProduct();
+    if (!replaceRelease()) return;
+    const pendingGtin = activeGtin;
     const suggestedTitle = draft.product.kind === "game" || !draft.product.kind ? draft.product.title : null;
     setFormFields(productFields, {...draft.product, title: suggestedTitle ? null : draft.product.title});
     const gtinChoices = draft.gtin_choices || [];
@@ -545,18 +620,20 @@ function applyPhotoDraft(draft) {
     selectedSources = [];
     renderSources();
     $("identifiers").replaceChildren();
-    scannedCode = null;
+    activeGtin = null;
     recognizedCode = null;
-    selectedByName = false;
+    selectedSnapshot = null;
     draft.identifiers.filter(identifier => identifier.type !== "disc_serial").forEach(identifier => {
         const scanned = identifier.type === "gtin" && draft.evidence.decoded_gtin === identifier.value;
         if (scanned) {
-            scannedCode = identifier.value;
+            activeGtin = identifier.value;
             recognizedCode = identifier.value;
         }
-        addIdentifier({...identifier, scanned});
+        if (!scanned) addIdentifier(identifier);
     });
+    if (!activeGtin || gtinKey(activeGtin) !== gtinKey(pendingGtin)) draftId = null;
     $("lookup-results").replaceChildren();
+    renderActiveGtin();
     const gtin = draft.identifiers.find(identifier => identifier.type === "gtin");
     const decodedGtin = gtin && draft.evidence.decoded_gtin === gtin.value;
     if (gtin && (decodedGtin || !draft.product.model_code || draft.product.kind === "game" || !draft.product.kind)) {
@@ -619,28 +696,41 @@ function applyPhotoDraft(draft) {
     result.push(node("p", "hint", "Sprawdź nazwę i kod w formularzu. Użyj „Sprawdź online”, aby poszukać wydania w publicznych źródłach."));
     $("photo-evidence").replaceChildren(...result);
     notice("form-message", "Uzupełniono formularz na podstawie zdjęć. Wymagana weryfikacja przed zapisaniem.", true);
+    selectedSnapshot = releaseSignature();
     if (decodedGtin) lookup(false);
+    else if (draft.product.model_code) lookup(false);
 }
 
-function setScannedCode(code) {
-    if (existingProductId !== null && code !== scannedCode) {
-        detachProduct();
-        setFormFields(productFields, {kind: "game"});
-    }
-    for (const row of [...$("identifiers").children]) {
-        if (row.originalIdentifier.scanned) row.remove();
-    }
-    scannedCode = code;
-    const alreadyPresent = [...$("identifiers").children].some(row =>
-        ["gtin", "ean13", "upc"].includes(row.querySelector("select").value) &&
-        row.querySelector("input").value.trim().padStart(14, "0") === code.padStart(14, "0"));
-    if (!alreadyPresent) addIdentifier({type: "gtin", value: code, verified: false, scanned: true});
+function renderActiveGtin() {
+    $("active-gtin").hidden = !activeGtin;
+    $("active-gtin-value").textContent = activeGtin
+        ? `${activeGtin === recognizedCode ? "Odczytano" : "Wpisano"} EAN/UPC ${activeGtin}` : "";
+    const fromBundle = form.elements.namedItem("from_bundle").checked;
+    $("confirm-gtin-label").hidden = fromBundle;
+    $("draft-preview-label").hidden = !barcodePreview;
+    if (fromBundle) $("confirm-gtin").checked = false;
 }
 
-function chooseBarcode(code) {
+function trackGtin(code, scanned = false) {
+    if (activeGtin && gtinKey(activeGtin) !== gtinKey(code) && !replaceRelease()) return false;
+    if (activeGtin && gtinKey(activeGtin) !== gtinKey(code)) draftId = null;
+    if (activeGtin !== code) $("confirm-gtin").checked = false;
+    if (!activeGtin || gtinKey(activeGtin) !== gtinKey(code)) {
+        recognizedCode = barcodePreview = null;
+        $("draft-preview").checked = false;
+    }
+    activeGtin = code;
+    if (scanned) recognizedCode = code;
+    renderActiveGtin();
+    return true;
+}
+
+function chooseBarcode(code, preview) {
+    if (!trackGtin(code, true)) return;
+    barcodePreview = preview || null;
+    $("draft-preview").checked = false;
+    renderActiveGtin();
     disablePhotoChoices();
-    setScannedCode(code);
-    recognizedCode = code;
     $("lookup-type").value = "gtin";
     $("lookup-value").value = code;
     $("photo-progress").textContent = `Odczytano EAN/UPC ${code}.`;
@@ -648,13 +738,22 @@ function chooseBarcode(code) {
 }
 
 function showBarcodeChoices(codes) {
+    if (codes.length !== 1 || codes[0].conflict) {
+        if ((activeGtin || selectedSnapshot !== null) && !replaceRelease()) {
+            $("photo-progress").textContent = "Zachowano dane poprzedniego produktu.";
+            return;
+        }
+        activeGtin = recognizedCode = barcodePreview = draftId = null;
+        renderActiveGtin();
+        focusLookup("gtin");
+    }
     const results = [];
     if (!codes.length) {
         $("photo-progress").textContent = "Nie udało się odczytać EAN/UPC.";
         results.push(lookupAction("Wpisz kod", () => focusLookup("gtin")));
         results.push(lookupAction("Szukaj po nazwie", () => focusLookup("name")));
     } else if (codes.length === 1 && !codes[0].conflict) {
-        chooseBarcode(codes[0].value);
+        chooseBarcode(codes[0].value, codes[0].preview);
     } else {
         $("photo-progress").textContent = codes.some(code => code.conflict)
             ? "Odczyty tego samego kodu różnią się. Sprawdź cyfry na wycinku."
@@ -667,7 +766,7 @@ function showBarcodeChoices(codes) {
                 image.alt = "Wycinek zdjęcia kodu do sprawdzenia";
                 choice.append(image);
             }
-            choice.append(lookupAction(`Wybierz ${code.value}`, () => chooseBarcode(code.value)));
+            choice.append(lookupAction(`Wybierz ${code.value}`, () => chooseBarcode(code.value, code.preview)));
             results.push(choice);
         }
         results.push(lookupAction("Wpisz kod", () => focusLookup("gtin")));
@@ -747,6 +846,10 @@ async function lookup(online) {
         notice("form-message", "Wpisz nazwę lub publiczny identyfikator produktu.");
         return;
     }
+    if (type === "gtin" && !validGtin(value)) {
+        notice("form-message", "Sprawd? d?ugo?? i cyfr? kontroln? kodu EAN/UPC.");
+        return;
+    }
     cancelLookup();
     const controller = new AbortController();
     lookupController = controller;
@@ -770,10 +873,10 @@ async function lookup(online) {
     try {
         const result = await api("/api/lookup", {method: "POST", body, signal: controller.signal});
         if (lookupController !== controller) return;
-        if (type === "gtin" && scannedCode && scannedCode !== value) {
-            setScannedCode(value);
-            recognizedCode = null;
-            $("photo-progress").textContent = `Poprawiono EAN/UPC na ${value}.`;
+        if (type === "gtin" && !trackGtin(value)) {
+            $("lookup-value").value = activeGtin;
+            $("lookup-results").replaceChildren();
+            return;
         }
         const message = lookupMessage(type, value, result);
         const results = message ? [node("p", "hint", message)] : [];
@@ -785,13 +888,18 @@ async function lookup(online) {
             button.type = "button";
             const evidence = candidate.identifier_verified ? "potwierdzony kod" : candidate.status === "exact" ? "kod do weryfikacji" : "zgodna nazwa";
             const info = node("div", "candidate-info");
-            info.append(node("strong", "", candidate.title), node("small", "", ["Katalog lokalny", candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, evidence].filter(Boolean).join(" · ")));
+            info.append(node("strong", "", candidate.title), node("small", "", ["Katalog lokalny", candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, candidate.reference_title, candidate.owned_count ? `Posiadane: ${candidate.owned_count}` : null, evidence].filter(Boolean).join(" · ")));
             button.append(thumbnail(candidate), info);
             button.addEventListener("click", () => {
-                selectLocal(candidate);
-                selectedByName = type === "name";
+                selectLocal(candidate, body);
+                if (result.outcome === "conflict") $("confirm-gtin").checked = false;
             });
             results.push(button);
+            if (candidate.item_id) results.push(lookupAction("Otw?rz egzemplarz", () => openExisting(candidate.item_id)));
+            if (type === "gtin" && candidate.status === "exact" && (!candidate.identifier_verified || result.outcome === "conflict")) {
+                results.push(lookupAction(`Potwierd? kod dla ${candidate.title}`, () => confirmAssignment(candidate, result, value)));
+                results.push(lookupAction(`Od??cz kod od ${candidate.title}`, () => removeAssignment(candidate, value)));
+            }
         }
         for (const candidate of result.candidates) {
             const button = node("button", "candidate");
@@ -806,10 +914,19 @@ async function lookup(online) {
             results.push(button);
         }
         if (type === "gtin") {
-            if (!online && result.outcome === "not_found") results.push(lookupAction("Sprawdź online", () => lookup(true)));
+            const draft = drafts.find(entry => gtinKey(entry.gtin) === gtinKey(value));
+            if (draft && draft.id !== draftId) results.push(lookupAction("Wznów zapisany szkic", () => resumeDraft(draft)));
+            if (!online && result.outcome !== "matched") results.push(lookupAction("Sprawdź online", () => lookup(true)));
             if (online && ["unavailable", "partial"].includes(result.outcome)) results.push(lookupAction("Ponów sprawdzenie", () => lookup(true)));
             results.push(lookupAction("Szukaj po nazwie", () => focusLookup("name")));
             results.push(lookupAction("Popraw kod", () => focusLookup("gtin", value)));
+        }
+        if (type === "gtin") {
+            for (const assignment of result.assignments || []) {
+                if (result.local_candidates.some(candidate => candidate.id === assignment.id)) continue;
+                results.push(node("p", "hint", `Kod zapisany tak?e przy ${assignment.title} ? ${assignment.platform || "bez platformy"}`));
+                results.push(lookupAction(`Od??cz kod od ${assignment.title}`, () => removeAssignment(assignment, value)));
+            }
         }
         if (body.platform && !result.local_candidates.length && !result.candidates.length) {
             results.push(lookupAction("Szukaj na wszystkich platformach", () => {
@@ -832,7 +949,129 @@ async function lookup(online) {
 
 function setSaving(value) {
     saving = value;
-    for (const id of ["save-item", "delete-item", "copy-item", "cancel-editor", "close-editor"]) $(id).disabled = value;
+    for (const id of ["save-item", "save-next", "delete-item", "copy-item", "cancel-editor", "close-editor",
+        "choose-own-photo", "remove-own-photo", "save-draft"]) $(id).disabled = value;
+}
+
+async function confirmAssignment(candidate, result, gtin) {
+    const conflicts = (result.assignments || []).filter(entry => entry.id !== candidate.id);
+    const releases = conflicts.map(entry => `${entry.title} (${entry.owned_count} posiadanych)`).join(", ");
+    const question = conflicts.length
+        ? `Przenieść kod ${gtin} do wydania ${candidate.title}? Kod zostanie odłączony od: ${releases}.`
+        : `Potwierdzić kod ${gtin} dla wydania ${candidate.title}?`;
+    if (!window.confirm(question)) return;
+    try {
+        await api(`/api/products/${candidate.id}/gtin`, {method: "POST",
+            body: {gtin, replace_product_ids: conflicts.map(entry => entry.id)}});
+        await lookup(false);
+        await loadCollection();
+    } catch (error) {
+        notice("form-message", error.message);
+    }
+}
+
+async function removeAssignment(candidate, gtin) {
+    if (!window.confirm(`Odłączyć kod ${gtin} od wydania ${candidate.title}? Zmiana dotyczy wszystkich jego kopii.`)) return;
+    try {
+        await api(`/api/products/${candidate.id}/gtin/${gtin}`, {method: "DELETE"});
+        await lookup(false);
+        await loadCollection();
+    } catch (error) {
+        notice("form-message", error.message);
+    }
+}
+
+function syncManual() {
+    form.elements.namedItem("has_manual").disabled = form.elements.namedItem("manual_not_applicable").checked;
+}
+
+async function loadDrafts() {
+    try {
+        drafts = await api("/api/drafts");
+        $("draft-panel").hidden = !drafts.length;
+        $("draft-summary").textContent = `Do uzupełnienia (${drafts.length})`;
+        $("draft-list").replaceChildren(...drafts.map(draft => {
+            const row = node("div", "lookup-actions");
+            if (draft.has_photo) {
+                const image = node("img", "draft-preview");
+                image.src = `/api/drafts/${draft.id}/photo`;
+                image.alt = "Wycinek kodu kreskowego";
+                row.append(image);
+            }
+            row.append(lookupAction([draft.gtin, draft.title, draft.platform].filter(Boolean).join(" · "), () => resumeDraft(draft)),
+                lookupAction("Usuń szkic", async () => {
+                    if (!window.confirm(`Usunąć szkic z kodem ${draft.gtin}?`)) return;
+                    try {
+                        await api(`/api/drafts/${draft.id}`, {method: "DELETE"});
+                        await loadDrafts();
+                    } catch (error) { notice("page-message", error.message); }
+                }));
+            return row;
+        }));
+    } catch (error) {
+        notice("page-message", error.message);
+    }
+}
+
+function resumeDraft(draft) {
+    openNew();
+    draftId = draft.id;
+    if (draft.title) form.elements.namedItem("title").value = draft.title;
+    $("lookup-platform").value = draft.platform || "";
+    if (draft.platform) form.elements.namedItem("platform").value = draft.platform;
+    selectedSnapshot = releaseSignature();
+    focusLookup("gtin", draft.gtin);
+    lookup(false);
+}
+
+function renderItemArt(detail) {
+    const image = thumbnail({...detail.product, image_url: detail.image_url});
+    $("item-art-preview").replaceChildren(image);
+    $("remove-own-photo").hidden = !detail.has_photo;
+    $("find-cover").hidden = detail.product.kind !== "game" || !detail.igdb_available;
+}
+
+async function updateOwnPhoto(file) {
+    if (editingId === null || saving) return;
+    const body = file ? new FormData() : undefined;
+    if (file) body.append("image", file);
+    setSaving(true);
+    try {
+        const detail = await api(`/api/collection/${editingId}/photo`, {method: file ? "POST" : "DELETE", body});
+        renderItemArt(detail);
+        await loadCollection();
+    } catch (error) {
+        notice("form-message", error.message);
+    } finally {
+        setSaving(false);
+    }
+}
+
+async function findCover() {
+    if (editingId === null) return;
+    const epoch = editorEpoch;
+    const product = originalDetail.product;
+    $("cover-results").replaceChildren(node("p", "hint", "Szukanie okładki…"));
+    $("find-cover").disabled = true;
+    try {
+        const result = await api("/api/lookup", {method: "POST", body: {name: product.title, platform: product.platform || "", online: true}});
+        if (epoch !== editorEpoch) return;
+        const covers = result.candidates.filter(candidate => candidate.cover_path);
+        $("cover-results").replaceChildren(...covers.map(candidate => {
+            const button = lookupAction([candidate.title, candidate.platform, candidate.edition].filter(Boolean).join(" · "), () => {
+                setFormFields(["cover_path", "igdb_id"], candidate);
+                $("item-art-preview").replaceChildren(thumbnail(candidate));
+                notice("form-message", "Wybrano okładkę. Zapisz zmiany, aby zastosować ją do wydania.", true);
+            });
+            button.prepend(thumbnail(candidate));
+            return button;
+        }));
+        if (!covers.length) $("cover-results").append(node("p", "hint", lookupMessage("name", product.title, result) || "Brak okładek dla tego wydania."));
+    } catch (error) {
+        if (epoch === editorEpoch) $("cover-results").replaceChildren(node("p", "hint", error.message));
+    } finally {
+        if (epoch === editorEpoch) $("find-cover").disabled = false;
+    }
 }
 
 form.addEventListener("submit", async event => {
@@ -844,18 +1083,14 @@ form.addEventListener("submit", async event => {
         const item = readItem();
         if (existingProductId !== null) {
             payload = {item, product_id: existingProductId};
-            if (scannedCode && selectedByName && !item.from_bundle &&
-                window.confirm(`Powiązać EAN/UPC ${scannedCode} z wybranym wydaniem?`)) {
-                payload.confirmed_gtin = scannedCode;
-            }
+            if (activeGtin && $("confirm-gtin").checked && !item.from_bundle) payload.confirmed_gtin = activeGtin;
         } else {
             const product = readFields(productFields);
-            let identifiers = readIdentifiers();
-            const scanned = scannedCode && identifiers.find(identifier =>
-                identifier.type === "gtin" && identifier.value === scannedCode && !identifier.verified);
-            if (editingId === null && scanned && (selectedByName || item.from_bundle)) {
-                if (!item.from_bundle && window.confirm(`Powiązać EAN/UPC ${scannedCode} z wybranym wydaniem?`)) scanned.verified = true;
-                else identifiers = identifiers.filter(identifier => identifier !== scanned);
+            const identifiers = readIdentifiers();
+            if (editingId === null && activeGtin && $("confirm-gtin").checked && !item.from_bundle) {
+                const existing = identifiers.find(identifier => isGtin(identifier.type) && gtinKey(identifier.value) === gtinKey(activeGtin));
+                if (existing) existing.verified = true;
+                else identifiers.push({type: "gtin", value: activeGtin, verified: true});
             }
             if (editingId !== null) {
                 payload = {item};
@@ -874,6 +1109,8 @@ form.addEventListener("submit", async event => {
         notice("form-message", error.message);
         return;
     }
+    if (editingId === null && draftId !== null) payload.draft_id = draftId;
+    const saveNext = event.submitter?.id === "save-next";
     cancelLookup();
     cancelPhoto();
     setSaving(true);
@@ -881,7 +1118,11 @@ form.addEventListener("submit", async event => {
         await api(editingId === null ? "/api/collection" : `/api/collection/${editingId}`, {method: editingId === null ? "POST" : "PATCH", body: payload});
         setSaving(false);
         hideEditor();
-        await loadCollection();
+        if (saveNext) {
+            openNew();
+            $("take-photo").focus();
+        }
+        await Promise.all([loadCollection(), loadDrafts()]);
     } catch (error) {
         notice("form-message", error.message);
     } finally {
@@ -911,6 +1152,48 @@ $("copy-item").addEventListener("click", () => {
     selectLocal(product);
 });
 
+$("start-scan").addEventListener("click", () => $("camera-input").click());
+$("start-name").addEventListener("click", () => focusLookup("name"));
+$("start-model").addEventListener("click", () => focusLookup("model_code"));
+$("correct-gtin").addEventListener("click", () => focusLookup("gtin", activeGtin));
+$("remove-gtin").addEventListener("click", () => {
+    activeGtin = recognizedCode = barcodePreview = draftId = null;
+    $("confirm-gtin").checked = false;
+    $("photo-progress").textContent = "";
+    renderActiveGtin();
+    focusLookup("gtin");
+});
+$("save-draft").addEventListener("click", async () => {
+    if (!activeGtin || saving) return;
+    const fields = readFields(productFields);
+    setSaving(true);
+    try {
+        await api("/api/drafts", {method: "POST", body: {gtin: activeGtin, title: fields.title, platform: fields.platform,
+            preview: $("draft-preview").checked ? barcodePreview : null}});
+        setSaving(false);
+        hideEditor();
+        await loadDrafts();
+        $("draft-panel").open = true;
+    } catch (error) { notice("form-message", error.message); }
+    finally { setSaving(false); }
+});
+form.elements.namedItem("from_bundle").addEventListener("change", renderActiveGtin);
+form.elements.namedItem("manual_not_applicable").addEventListener("change", syncManual);
+for (const name of ["title", "kind", "platform", "edition", "region"]) {
+    form.elements.namedItem(name).addEventListener("input", () => { $("confirm-gtin").checked = false; });
+}
+$("own-item").addEventListener("click", () => {
+    form.elements.namedItem("status").value = "owned";
+    form.elements.namedItem("purchase_date").focus();
+});
+$("choose-own-photo").addEventListener("click", () => $("own-photo-input").click());
+$("own-photo-input").addEventListener("change", event => {
+    const file = event.target.files[0];
+    if (file) updateOwnPhoto(file);
+    event.target.value = "";
+});
+$("remove-own-photo").addEventListener("click", () => updateOwnPhoto());
+$("find-cover").addEventListener("click", findCover);
 $("add-item").addEventListener("click", openNew);
 $("empty-add").addEventListener("click", openNew);
 $("close-editor").addEventListener("click", hideEditor);
@@ -939,6 +1222,7 @@ editor.addEventListener("cancel", event => { event.preventDefault(); hideEditor(
 $("filter-query").addEventListener("input", renderCollection);
 $("filter-platform").addEventListener("change", renderCollection);
 $("filter-kind").addEventListener("change", renderCollection);
+$("filter-review").addEventListener("change", renderCollection);
 document.querySelectorAll(".tab").forEach(button => button.addEventListener("click", () => {
     activeStatus = button.dataset.status;
     document.querySelectorAll(".tab").forEach(tab => {
@@ -949,3 +1233,4 @@ document.querySelectorAll(".tab").forEach(button => button.addEventListener("cli
 }));
 
 loadCollection();
+loadDrafts();

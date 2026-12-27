@@ -29,7 +29,7 @@ SQLite lives in the `gamevault-data` volume at `/data/gamevault.sqlite3`. Rebuil
 
 ### Back up and restore
 
-The **Database backup** button, labelled **Kopia bazy** in the Polish interface, downloads a consistent SQLite snapshot, including transactions committed to the WAL. The backup contains private collection data, including any saved serial numbers. It stores cover URLs alongside catalogue records. Uploaded scan photos are used for identification and discarded.
+The **Database backup** button, labelled **Kopia bazy** in the Polish interface, downloads a consistent SQLite snapshot, including transactions committed to the WAL. The backup contains private collection data, including any saved serial numbers. It includes cover URLs, pending drafts, and photos explicitly saved to copies. Uploaded scan photos are used for identification and discarded.
 
 To restore `gamevault-backup.sqlite3` on a new host with an empty volume, place the backup in the repository directory and run:
 
@@ -76,11 +76,19 @@ GameVault queries online sources when you select **Sprawdź online**. For EAN lo
 3. Select **Skanuj EAN/UPC**. ZXing runs locally and shows the digits it reads. GameVault checks the local catalogue when it finds one code. If it finds several, select the code from the correct package. To read a hardware label with Ollama, use **Odczytaj etykietę przez AI**.
 4. If the code has no local match, select **Sprawdź online** to search online or **Szukaj po nazwie** to search by title. Select a result to fill the form, check the details, and save. You can save a copy from a bundle even if it has no barcode.
 
+The active EAN stays visible while you search by title. Select **Powiąż kod z tym wydaniem** to use it for subsequent scans. Local results show existing copies and let you correct the assignment without adding a copy. Use **Odłóż do uzupełnienia** to keep an EAN as a draft, or **Zapisz i skanuj następny** to start a new form after saving.
+
 The app accepts up to four JPEG, PNG, or WebP photos per request, with a limit of 12 MB and 40 megapixels per file and 32 MB per request. GameVault validates the format and EXIF orientation. It resizes images and removes metadata before sending them to the optional local model. AI label readings are suggestions.
 
 ### Covers and hardware photos
 
 Selecting an IGDB result with a cover fills in its cover URL. You can also paste a direct IGDB cover URL into **Adres okładki lub zdjęcia katalogowego** under **Więcej danych wydania** for an existing release. Adding or removing a cover changes the release shared by its copies. The app includes reference photos for selected hardware models and lists their sources and licences below the collection. Cards use category icons when artwork is unavailable.
+
+In a saved copy, **Użyj własnego zdjęcia** stores an EXIF-free JPEG thumbnail in SQLite and displays it on that copy's card. Removing it brings back the catalogue artwork. With IGDB configured, **Znajdź okładkę** also lets you fill in an existing release's cover without changing its identifiers.
+
+### Reference catalogue
+
+Bundled barcode and model records live in [app/reference_catalog.json](app/reference_catalog.json). For a standalone install, set `REFERENCE_CATALOG_PATH` to an edited copy of this file and restart GameVault. With Compose, mount the edited file read-only at `/app/app/reference_catalog.json` in a local override and recreate the container. Include the source for each entry.
 
 ### PriceCharting valuations
 
@@ -148,12 +156,14 @@ To run the experimental resolver benchmark after configuring the services:
 python -m app.benchmark --ollama-url http://OLLAMA_IP:11434
 ```
 
-The benchmark uses eight public cases in `tests/reference_cases.json`. It reports title and platform matches, confirmed models, incorrect results, missed matches, service failures, median latency, and 95th-percentile latency.
+The benchmark uses ten public cases in `tests/reference_cases.json`. It reports title and platform matches, confirmed models, incorrect results, missed matches, service failures, median latency, and 95th-percentile latency.
+
+Measure the same route as the web app with `python -m app.benchmark --gamevault-url http://127.0.0.1:8000`. Add `--online` to include configured providers. Use `--cases` with a reviewed fixture to measure regional and disc-code matches.
 
 ## Roadmap
 
 - Test on a wider sample of physical releases and hardware models.
-- Add PWA support and storage for photos of individual copies.
+- Add PWA support.
 - Exercise backup restoration on a separate host and test private access on mobile devices.
 
 ## Further reading

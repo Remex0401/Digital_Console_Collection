@@ -1,3 +1,4 @@
+import base64
 import csv
 import io
 import os
@@ -58,11 +59,84 @@ class APITests(unittest.TestCase):
             result = self.client.post("/api/lookup", json={"gtin": "5035224064908", "online": True})
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["status"], "exact")
+        self.assertIn("Hintaseuranta", result.json()["local_candidates"][0]["reference_title"])
         product = result.json()["local_candidates"][0]
         self.assertEqual(product["id"], detail["product"]["id"])
         copy = self.client.post("/api/collection", json={"product_id": product["id"], "item": {"notes": "second copy"}})
         self.assertEqual(copy.status_code, 201, copy.text)
         self.assertEqual(len(self.client.get("/api/collection").json()), 2)
+
+    def test_unverified_gtin_allows_online_and_preserves_reference_conflict(self):
+        response = self.client.post("/api/collection", json={
+            "product": {"title": "Błędne wydanie", "kind": "game", "platform": "PS3"},
+            "identifiers": [{"type": "ean13", "value": "5030917086922"}],
+        })
+        self.assertEqual(response.status_code, 201)
+        remote = {"candidates": [], "checks": [], "sources": [], "warnings": [], "status": "unrecognized", "outcome": "not_found"}
+        with patch("app.main.catalog_lookup", return_value=remote) as lookup:
+            result = self.client.post("/api/lookup", json={"gtin": "5030917086922", "online": True}).json()
+        lookup.assert_called_once()
+        self.assertEqual(result["outcome"], "conflict")
+        self.assertEqual(result["local_candidates"][0]["title"], "Błędne wydanie")
+        self.assertEqual(result["candidates"][0]["title"], "Call of Duty: Black Ops")
+
+    def test_move_gtin_without_adding_a_copy_and_keep_draft_atomic(self):
+        gtin = "0045496900069"
+        photo = io.BytesIO()
+        Image.new("RGB", (4, 4), "red").save(photo, format="JPEG")
+        draft = self.client.post("/api/drafts", json={
+            "gtin": gtin, "preview": base64.b64encode(photo.getvalue()).decode("ascii"),
+        }).json()
+        preview = f'/api/drafts/{draft["id"]}/photo'
+        self.assertEqual(self.client.get(preview).status_code, 200)
+        self.assertEqual(self.client.post("/api/drafts", json={"gtin": "045496900069"}).json()["id"], draft["id"])
+        wrong = self.client.post("/api/collection", json={
+            "product": {"title": "Błędne", "kind": "game"},
+            "identifiers": [{"type": "upc", "value": "045496900069"}],
+        }).json()
+        right = self.client.post("/api/collection", json={"product": {"title": "Wii Play", "kind": "game", "platform": "Wii"}}).json()
+        product_id = right["product"]["id"]
+        create = {"product_id": product_id, "draft_id": draft["id"], "confirmed_gtin": gtin}
+        self.assertEqual(self.client.post("/api/collection", json=create).status_code, 409)
+        self.assertEqual(len(self.client.get("/api/drafts").json()), 1)
+        self.assertEqual(self.client.post(f"/api/products/{product_id}/gtin",
+            json={"gtin": gtin, "replace_product_ids": [wrong["product"]["id"]]}).status_code, 204)
+        self.assertEqual(len(self.client.get("/api/collection").json()), 2)
+        self.assertEqual(self.client.post("/api/lookup", json={"gtin": gtin}).json()["outcome"], "matched")
+        self.assertEqual(self.client.post("/api/collection", json=create).status_code, 201)
+        self.assertEqual(self.client.get("/api/drafts").json(), [])
+        self.assertEqual(self.client.get(preview).status_code, 404)
+        self.assertEqual(self.client.post("/api/collection", json=create).status_code, 422)
+        rows = self.client.get("/api/collection?query=045496900069").json()
+        self.assertEqual(len(rows), 2)
+        self.assertNotIn("notes", rows[0])
+
+    def test_own_photo_is_reencoded_included_in_backup_and_removable(self):
+        item = self.add_game()
+        item_id = item["item"]["id"]
+        path = f"/api/collection/{item_id}/photo"
+        image = io.BytesIO()
+        exif = Image.Exif()
+        exif[0x010F] = "Private camera"
+        Image.new("RGB", (4, 4), "red").save(image, format="JPEG", exif=exif)
+        add = self.client.post(path, files={"image": ("photo.jpg", image.getvalue(), "image/jpeg")})
+        self.assertEqual(add.status_code, 200, add.text)
+        self.assertEqual(self.client.get("/api/collection").json()[0]["image_url"], path)
+        self.assertFalse(Image.open(io.BytesIO(self.client.get(path).content)).getexif())
+        with tempfile.TemporaryDirectory() as restored:
+            Path(restored, "gamevault.sqlite3").write_bytes(self.client.get("/api/backup.sqlite3").content)
+            with TestClient(create_app(restored)) as client:
+                self.assertEqual(client.get(path).content, self.client.get(path).content)
+        self.assertEqual(self.client.delete(path).status_code, 200)
+        self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_disc_reference_does_not_assign_a_regional_retail_barcode(self):
+        data = self.client.post("/api/lookup", json={"disc_code": "BLES-01034"}).json()
+        self.assertEqual(data["outcome"], "matched")
+        result = data["candidates"][0]
+        self.assertEqual(result["title"], "Call of Duty: Black Ops")
+        self.assertIsNone(result["region"])
+        self.assertNotIn("gtin", result)
 
     def test_invalid_requests(self):
         response = self.client.post("/api/collection", json={"product": {"title": "   ", "kind": "game"}})

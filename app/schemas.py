@@ -59,6 +59,7 @@ class ItemInput(InputModel):
     has_disc: bool | None = None
     has_box: bool | None = None
     has_manual: bool | None = None
+    manual_not_applicable: bool = False
     from_bundle: bool = False
     condition: ShortText | None = None
     serial_number: ShortText | None = None
@@ -83,6 +84,7 @@ class SourceInput(InputModel):
 
 
 class CreateItem(InputModel):
+    draft_id: Annotated[int, Field(gt=0, strict=True)] | None = None
     product: ProductInput | None = None
     product_id: Annotated[int, Field(gt=0, strict=True)] | None = None
     item: ItemInput = Field(default_factory=ItemInput)
@@ -107,6 +109,26 @@ class EditItem(InputModel):
     product: ProductInput | None = None
     item: ItemInput | None = None
     identifiers: list[IdentifierInput] | None = Field(default=None, max_length=30)
+
+
+class GtinInput(InputModel):
+    gtin: Annotated[str, StringConstraints(strip_whitespace=True, max_length=14)]
+
+    @field_validator("gtin")
+    @classmethod
+    def valid_gtin(cls, value):
+        normalize_gtin(value)
+        return value
+
+
+class DraftInput(GtinInput):
+    title: Title | None = None
+    platform: ShortText | None = None
+    preview: Annotated[str, StringConstraints(max_length=350_000)] | None = None
+
+
+class BindGtin(GtinInput):
+    replace_product_ids: list[Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=list, max_length=100)
 
 
 class LookupBody(InputModel):
