@@ -126,6 +126,17 @@ class APITests(unittest.TestCase):
         self.assertEqual((result["scope"], result["outcome"]), ("local", "not_found"))
         self.assertEqual(self.client.post("/api/scan-barcodes", json={}).status_code, 415)
 
+    def test_confirmed_beyond_barcode_offers_a_form_candidate_offline(self):
+        with patch("app.main.catalog_lookup", side_effect=AssertionError("Confirmed code should work offline")):
+            for value in ("0711719243168", "711719243168"):
+                result = self.client.post("/api/lookup", json={"gtin": value, "online": True}).json()
+                self.assertEqual(result["scope"], "local")
+                self.assertEqual(result["outcome"], "matched")
+                candidate = result["candidates"][0]
+                self.assertEqual((candidate["title"], candidate["platform"], candidate["kind"]),
+                                 ("Beyond: Two Souls", "PS3", "game"))
+        self.assertEqual(self.client.get("/api/collection").json(), [])
+
     def test_collection_and_wishlist_artwork(self):
         cover = "https://images.igdb.com/igdb/image/upload/t_cover_big/co104.jpg"
         game = {"title": "Call of Duty", "kind": "game", "cover_path": cover}

@@ -18,7 +18,7 @@ from starlette.background import BackgroundTask
 
 from .artwork import IGDB_IMAGE_HOST, product_artwork
 from .db import Database
-from .catalog import catalog_lookup, model_reference
+from .catalog import barcode_reference, catalog_lookup, model_reference
 from .lookup import LookupInput
 from .ollama import ModelOutputError
 from .schemas import CreateItem, EditItem, Kind, LookupBody, Status
@@ -166,15 +166,18 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             output["warnings"].append("Kod występuje w katalogu dla innej platformy.")
         if known:
             return output
-        reference = model_reference(request.model_code) if request.model_code else None
+        reference = barcode_reference(request.gtin) if request.gtin else None
+        if request.model_code:
+            reference = model_reference(request.model_code)
         if reference:
             candidate, source = reference
             conflict = request.platform and candidate["platform"] != request.platform
             output.update(candidates=[] if conflict else [product_artwork(candidate)], sources=[source],
                           status="unrecognized" if conflict else "exact", outcome="conflict" if conflict else "matched")
-            output["checks"].append({"source": "Lista modeli", "kind": "local", "state": output["outcome"]})
+            reference_label = "Lista modeli" if request.model_code else "Potwierdzone EAN/UPC"
+            output["checks"].append({"source": reference_label, "kind": "local", "state": output["outcome"]})
             if conflict:
-                output["warnings"].append("Numer modelu jest przypisany do innej platformy.")
+                output["warnings"].append("Identyfikator jest przypisany do innej platformy.")
             return output
         if not body.online:
             return output

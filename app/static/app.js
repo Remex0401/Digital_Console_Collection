@@ -356,7 +356,8 @@ function selectRemote(candidate, result, request) {
         addIfNew("model_code", candidate.model_code);
     }
     renderSources();
-    notice("form-message", "Sprawdź dane i źródła przed zapisaniem. Wyszukiwanie nie potwierdza pełnego wydania.", true);
+    notice("form-message", "Uzupełniono formularz. Sprawdź dane przed zapisaniem.", true);
+    form.elements.namedItem("title").focus();
 }
 
 function renderPhotos() {
@@ -675,6 +676,9 @@ async function lookup(online) {
         }
         const message = lookupMessage(type, value, result);
         const results = message ? [node("p", "hint", message)] : [];
+        if (result.candidates.length || result.local_candidates.length) {
+            results.push(node("p", "hint", "Wybierz wynik, aby uzupełnić formularz."));
+        }
         for (const candidate of result.local_candidates) {
             const button = node("button", "candidate");
             button.type = "button";
@@ -692,7 +696,10 @@ async function lookup(online) {
             const button = node("button", "candidate");
             button.type = "button";
             const info = node("div", "candidate-info");
-            info.append(node("strong", "", candidate.title), node("small", "", [candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, candidate.status === "exact" ? "Zgodny numer modelu" : "Propozycja do sprawdzenia"].filter(Boolean).join(" · ")));
+            const evidence = candidate.status === "exact"
+                ? (type === "gtin" ? "Zgodny EAN/UPC" : "Zgodny numer modelu")
+                : "Propozycja do sprawdzenia";
+            info.append(node("strong", "", candidate.title), node("small", "", [candidate.platform, candidate.edition, candidate.release_year, candidate.model_code, evidence].filter(Boolean).join(" · ")));
             button.append(thumbnail(candidate), info);
             button.addEventListener("click", () => selectRemote(candidate, result, body));
             results.push(button);

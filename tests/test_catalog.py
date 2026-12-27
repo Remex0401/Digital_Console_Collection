@@ -49,6 +49,40 @@ class CatalogTests(unittest.TestCase):
         result = self.lookup(query, partial, UPCITEMDB_ENABLED="1", SEARXNG_URL="https://search.test")
         self.assertEqual(result["outcome"], "partial")
 
+    def test_cex_product_url_can_propose_an_editable_title_during_partial_outage(self):
+        def handle(request):
+            return httpx.Response(200, json={
+                "results": [
+                    {"url": "https://pl.webuy.com/product-detail/?id=711719243168",
+                     "title": "Beyond: Two Souls - CeX (PL): - Buy, Sell, Exchange",
+                     "content": "Cex info o produkcie Beyond: Two Souls."},
+                    {"url": "https://example.test/lookup", "title": "UPC Lookup",
+                     "content": "711719243168 711719243175"},
+                    {"url": "https://pl.webuy.com/product-detail/?id=711719243175",
+                     "title": "Another product - CeX", "content": "EAN: 711719243168"},
+                ],
+                "unresponsive_engines": [["test", "too many requests"]],
+            })
+
+        result = self.lookup(LookupInput(gtin="0711719243168"), handle, SEARXNG_URL="https://search.test")
+        self.assertEqual(result["outcome"], "partial")
+        self.assertEqual(result["candidates"], [
+            {"title": "Beyond: Two Souls", "kind": None, "platform": None,
+             "status": "probable", "source_ids": [1]},
+        ])
+
+    def test_explicit_code_on_a_product_page_offers_an_unverified_candidate(self):
+        def handle(request):
+            return httpx.Response(200, json={"results": [{
+                "url": "https://example.test/produkt/american-chopper",
+                "title": "American Chopper PS2",
+                "content": "EAN: 5060034552932",
+            }]})
+
+        result = self.lookup(LookupInput(gtin="5060034552932"), handle, SEARXNG_URL="https://search.test")
+        self.assertEqual(result["candidates"][0]["platform"], "PS2")
+        self.assertEqual(result["candidates"][0]["status"], "probable")
+
     def test_igdb_fills_available_fields_and_normalizes_title_numbers(self):
         def handle(request):
             self.assertEqual(request.url.host, "api.igdb.com")

@@ -4,13 +4,13 @@ import json
 import os
 import re
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
 from .artwork import igdb_cover
-from .identifiers import normalize_gtin
-from .lookup import PLATFORMS, LookupInput, canonical_platform, normalized, platform_in_text, search, title_key
+from .identifiers import gtin_in_text, normalize_gtin
+from .lookup import PLATFORMS, LookupInput, canonical_platform, identifier_source, normalized, platform_in_text, search, title_key
 
 
 MODELS = {
@@ -27,6 +27,10 @@ MODELS = {
     "CUHZDC1": ("CUH-ZDC1", "Stacja ładująca DUALSHOCK 4", "accessory", "PS4",
                  "https://www.playstation.com/en-cy/legal/ecodesign/"),
 }
+GAME_BARCODES = {
+    # Confirmed against the user's copy (IMG_1477) and the CeX product reference.
+    "00711719243168": ("Beyond: Two Souls", "PS3", "https://pl.webuy.com/product-detail/?id=711719243168"),
+}
 
 
 def model_reference(code: str):
@@ -38,6 +42,51 @@ def model_reference(code: str):
         "title": title, "kind": kind, "platform": platform, "manufacturer": "Sony",
         "model_code": model, "status": "exact", "source_ids": [1],
     }, {"id": 1, "url": url, "title": f"Dokumentacja i dane modelu {model}"}
+
+
+def barcode_reference(code: str):
+    row = GAME_BARCODES.get(normalize_gtin(code))
+    if row is None:
+        return None
+    title, platform, url = row
+    return {
+        "title": title, "kind": "game", "platform": platform,
+        "status": "exact", "source_ids": [1],
+    }, {"id": 1, "url": url, "title": f"CeX — {title}"}
+
+
+def barcode_product_candidates(request, sources):
+    """Offer editable candidates from individual product pages with explicit code evidence."""
+    expected = normalize_gtin(request.gtin)
+    candidates = {}
+    for source in sources:
+        url = urlsplit(source["url"])
+        title = source["title"].strip()
+        if (url.hostname == "webuy.com" or (url.hostname or "").endswith(".webuy.com")) and url.path.rstrip("/") == "/product-detail":
+            product_id = parse_qs(url.query).get("id", [])
+            if len(product_id) != 1 or not gtin_in_text(expected, product_id[0]) or not product_id[0].isdigit():
+                continue
+            title = re.split(r"\s+[–—-]\s+CeX\b", title, maxsplit=1, flags=re.I)[0].strip()
+        elif not (re.match(r"^/(?:produkt|product|products|itm|item)/[^/]+", url.path, re.I)
+                  and identifier_source(request, source)
+                  and any(gtin_in_text(expected, text) for text in
+                          re.findall(r"\b(?:ean(?:-13)?|upc(?:-a)?|gtin)\b[\s():/-]*([0-9]{8,14})(?!\d)",
+                                     source["snippet"], re.I))):
+            continue
+        if not title_key(title) or re.match(r"^(?:CeX|Kup|Buy|Search)$", title, re.I):
+            continue
+        excerpt = f'{title} {source["snippet"]}'
+        platforms = [platform for platform in PLATFORMS if platform_in_text(platform, excerpt)]
+        if request.platform and platforms and request.platform not in platforms:
+            continue
+        platform = request.platform if request.platform in platforms else platforms[0] if len(platforms) == 1 else None
+        key = (title_key(title), platform)
+        if key in candidates:
+            candidates[key]["source_ids"].append(source["id"])
+        else:
+            candidates[key] = {"title": title[:200], "kind": None, "platform": platform,
+                               "status": "probable", "source_ids": [source["id"]]}
+    return list(candidates.values())
 
 
 def upc_items(client, gtin):
@@ -157,6 +206,8 @@ def catalog_lookup(client: httpx.Client, request: LookupInput) -> dict:
                 if all(existing["url"] != source["url"] for existing in sources):
                     sources.append(dict(source, id=len(sources) + 1))
 
+    if request.gtin and not candidates:
+        candidates = barcode_product_candidates(request, sources)
     if request.name and not (request.gtin or request.model_code or request.disc_code) and not candidates:
         key = title_key(request.name)
         seen = set()
