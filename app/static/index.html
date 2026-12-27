@@ -139,6 +139,14 @@
             <label><span>Instrukcja</span><select name="has_manual"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
           </div></details>
         </fieldset>
+        <section id="valuation-section" class="lookup-panel" aria-labelledby="valuation-title" hidden>
+          <div class="valuation-header">
+            <h3 id="valuation-title">Wycena PriceCharting</h3>
+            <button id="valuation-load" type="button" class="secondary">Sprawdź cenę</button>
+          </div>
+          <p id="valuation-message" class="hint" role="status" hidden></p>
+          <div id="valuation-results" class="lookup-results"></div>
+        </section>
         <section id="sources-section" hidden><h3>Źródła</h3><ul id="selected-sources" class="source-list"></ul></section>
       </div>
       <footer class="dialog-footer"><div class="edit-actions"><button id="delete-item" class="danger-text" type="button" hidden>Usuń</button><button id="copy-item" class="text-button" type="button" hidden>Dodaj kopię</button></div><div class="save-actions"><button id="cancel-editor" class="secondary" type="button">Anuluj</button><button id="save-item" class="primary" type="submit">Zapisz egzemplarz</button></div></footer>

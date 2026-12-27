@@ -82,6 +82,14 @@ The app accepts up to four JPEG, PNG, or WebP photos per request, with a limit o
 
 Selecting an IGDB result with a cover fills in its cover URL. You can also paste a direct IGDB cover URL into **Adres okładki lub zdjęcia katalogowego** under **Więcej danych wydania** for an existing release. Adding or removing a cover changes the release shared by its copies. The app includes reference photos for selected hardware models and lists their sources and licences below the collection. Cards use category icons when artwork is unavailable.
 
+### PriceCharting valuations
+
+With a paid PriceCharting subscription that includes API access, set `PRICECHARTING_API_TOKEN` in the server's private `.env` and run `docker compose up -d --build gamevault`. For a standalone install, set the same variable in the application's environment before restarting. Keep the token on the server. The integration is intended for private use under the [PriceCharting API terms](https://www.pricecharting.com/api-documentation).
+
+Open a saved copy and select **Sprawdź cenę**. GameVault first looks up a saved EAN or UPC. If it cannot confirm the match, it searches using the release's public catalogue details and lets you choose a PriceCharting entry. Check the region and edition before using the price of a selected entry.
+
+The table shows loose, complete in box, sealed, graded, box only, and manual only prices where available. To highlight your copy's variant, use the three fields under **Kompletność zestawu**. Prices are shown in USD and, when available, converted to PLN at the latest published [NBP average USD rate](https://api.nbp.pl/en.html). PriceCharting responses are cached in memory for up to one hour. Prices aren't written to the collection or exported.
+
 ### Optional Ollama setup
 
 Barcode scanning and regular catalogue lookup run without Ollama. For label recognition, set `OLLAMA_URL` to the private API address reachable from GameVault. Set `OLLAMA_MODEL` if you use a model other than the default. On the machine running Ollama:

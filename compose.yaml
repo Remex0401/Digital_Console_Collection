@@ -12,6 +12,7 @@ services:
       UPCITEMDB_ENABLED: ${UPCITEMDB_ENABLED:-0}
       IGDB_CLIENT_ID: ${IGDB_CLIENT_ID:-}
       IGDB_ACCESS_TOKEN: ${IGDB_ACCESS_TOKEN:-}
+      PRICECHARTING_API_TOKEN: ${PRICECHARTING_API_TOKEN:-}
     volumes:
       - gamevault-data:/data
     security_opt:

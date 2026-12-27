@@ -21,7 +21,8 @@ from .db import Database
 from .catalog import barcode_reference, catalog_lookup, model_reference
 from .lookup import LookupInput
 from .ollama import ModelOutputError
-from .schemas import CreateItem, EditItem, Kind, LookupBody, Status
+from .pricecharting import PriceCharting, PriceChartingError, valuation
+from .schemas import CreateItem, EditItem, Kind, LookupBody, Status, ValuationBody
 from .vision import MAX_IMAGE_BYTES, MAX_IMAGES, MAX_UPLOAD_BYTES, ImageInputError, read_vision, scan_barcodes, validate_vision
 
 
@@ -40,6 +41,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         directory = Path(data_dir or os.environ.get("DATA_DIR", "data"))
         app.state.db = Database(directory / "gamevault.sqlite3")
+        app.state.pricecharting = PriceCharting(os.getenv("PRICECHARTING_API_TOKEN", ""))
         yield
 
     # Keep the application fully offline; Swagger UI would otherwise load an external CDN.
@@ -98,6 +100,18 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.get("/api/collection/{item_id}")
     def get_item(item_id: int):
         return item_or_404(item_id)
+
+    @app.post("/api/collection/{item_id}/valuation")
+    def item_valuation(item_id: int, body: ValuationBody):
+        detail = item_or_404(item_id)
+        provider = app.state.pricecharting
+        if not provider.token:
+            raise HTTPException(503, "Ustaw PRICECHARTING_API_TOKEN na serwerze GameVault, aby włączyć wycenę.")
+        try:
+            with httpx.Client(timeout=5) as client:
+                return valuation(provider, client, detail, body.pricecharting_id)
+        except PriceChartingError as error:
+            raise HTTPException(502, str(error)) from None
 
     @app.post("/api/collection", status_code=201)
     def add_item(body: CreateItem):

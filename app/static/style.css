@@ -114,6 +114,15 @@ dialog::backdrop { background: #15202db3; }
 .lookup-actions button { min-height: 38px; padding: 7px 12px; font-size: 13px; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 10px; }
 .lookup-results:not(:empty) { display: grid; gap: 8px; margin-top: 15px; }
+.valuation-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.valuation-header h3 { margin: 0; }
+.valuation-source { color: var(--primary); font-weight: 650; overflow-wrap: anywhere; }
+.valuation-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.valuation-table th, .valuation-table td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; }
+.valuation-table th[scope="row"] { font-weight: 550; }
+.valuation-table th:not(:first-child), .valuation-table td { text-align: right; white-space: nowrap; }
+.valuation-table small { display: block; color: var(--muted); }
+.valuation-match { background: #dceee7; }
 .candidate { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: start; gap: 10px; background: #fff; border: 1px solid #cddbd7; border-radius: 8px; text-align: left; color: var(--ink); padding: 11px; }
 .candidate-info { gap: 3px; overflow-wrap: anywhere; }
 .candidate:hover { border-color: var(--primary); }

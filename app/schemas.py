@@ -117,3 +117,7 @@ class LookupBody(InputModel):
     model_code: str = Field(default="", max_length=40)
     disc_code: str = Field(default="", max_length=40)
     online: bool = False
+
+
+class ValuationBody(InputModel):
+    pricecharting_id: Annotated[str, StringConstraints(pattern=r"^[0-9]{1,16}$")] | None = None

@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 from PIL import Image
 
 try:
@@ -116,6 +117,71 @@ class APITests(unittest.TestCase):
             response = self.client.post("/api/identify-image", files=[("images", ("fake.jpg", b"not an image", "image/jpeg"))])
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.client.post("/api/identify-image", json={}).status_code, 415)
+
+    def test_pricecharting_quote_includes_categories_and_converts_to_pln(self):
+        detail = self.add_game()
+        path = f'/api/collection/{detail["item"]["id"]}/valuation'
+        calls = []
+
+        def prices(request):
+            calls.append((request.url.host, request.url.path))
+            if request.url.host == "api.nbp.pl":
+                return httpx.Response(200, json={"rates": [{"mid": 4.0125, "effectiveDate": "2026-12-24"}]})
+            self.assertEqual(request.url.params.get("upc"), "5035224064908")
+            self.assertEqual(request.url.params.get("t"), "test-token")
+            return httpx.Response(200, json={"status": "success", "id": "123", "product-name": "Need for Speed: ProStreet",
+                                             "console-name": "PAL Playstation 2", "loose-price": 1160, "cib-price": 1200,
+                                             "new-price": 1500, "graded-price": 1800, "box-only-price": 0, "manual-only-price": 250})
+
+        self.client.app.state.pricecharting.token = "test-token"
+        transport = httpx.MockTransport(prices)
+        with patch("app.main.httpx.Client", side_effect=[httpx.Client(transport=transport), httpx.Client(transport=transport)]):
+            response = self.client.post(path, json={})
+            repeat = self.client.post(path, json={})
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data, repeat.json())
+        self.assertEqual(data["matched_by"], "gtin")
+        self.assertEqual(data["rate_date"], "2026-12-24")
+        self.assertEqual(data["prices"]["manual-only-price"], {"usd_cents": 250, "pln_grosz": 1003})
+        self.assertNotIn("box-only-price", data["prices"])
+        self.assertEqual(data["product"]["url"], "https://www.pricecharting.com/game/123")
+        self.assertEqual(calls.count(("www.pricecharting.com", "/api/product")), 1)
+        self.assertNotIn("test-token", response.text)
+
+    def test_pricecharting_requires_a_choice_for_a_different_release(self):
+        detail = self.add_game()
+        path = f'/api/collection/{detail["item"]["id"]}/valuation'
+        pal = {"id": "123", "product-name": "Need for Speed: ProStreet", "console-name": "PAL Playstation 2", "upc": "0045496900069"}
+        other_platform = {**pal, "id": "124", "console-name": "Xbox 360"}
+
+        def prices(request):
+            if request.url.host == "api.nbp.pl":
+                return httpx.Response(503)
+            params = dict(request.url.params)
+            if request.url.path == "/api/products":
+                self.assertEqual(params, {"t": "test-token", "q": "Need for Speed: ProStreet PlayStation 2"})
+                return httpx.Response(200, json={"status": "success", "products": [pal, other_platform]})
+            return httpx.Response(200, json={"status": "success", **pal, "loose-price": 950})
+
+        self.client.app.state.pricecharting.token = "test-token"
+        transport = httpx.MockTransport(prices)
+        with patch("app.main.httpx.Client", side_effect=[httpx.Client(transport=transport), httpx.Client(transport=transport)]), \
+                patch("app.pricecharting.time.sleep"):
+            results = self.client.post(path, json={}).json()
+            selected = self.client.post(path, json={"pricecharting_id": "123"}).json()
+        self.assertEqual([product["id"] for product in results["candidates"]], ["123"])
+        self.assertNotIn("prices", results)
+        self.assertEqual(selected["matched_by"], "selected")
+        self.assertEqual(selected["prices"]["loose-price"], {"usd_cents": 950, "pln_grosz": None})
+
+    def test_pricecharting_without_token_and_bad_product_id(self):
+        detail = self.add_game()
+        path = f'/api/collection/{detail["item"]["id"]}/valuation'
+        self.client.app.state.pricecharting.token = ""
+        with patch("app.main.httpx.Client", side_effect=AssertionError("No request should leave GameVault")):
+            self.assertEqual(self.client.post(path, json={}).status_code, 503)
+            self.assertEqual(self.client.post(path, json={"pricecharting_id": "https://example.test/1"}).status_code, 422)
 
     def test_zxing_route_and_local_lookup_have_separate_empty_states(self):
         with patch("app.main.scan_barcodes", return_value={"codes": [{"value": "0045496900069"}]}), \

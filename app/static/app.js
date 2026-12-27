@@ -10,6 +10,7 @@ const itemFields = ["status", "condition", "serial_number", "production_code", "
 const numericFields = new Set(["release_year", "factory_storage_gb", "current_storage_gb"]);
 const booleanFields = new Set(["has_disc", "has_box", "has_manual"]);
 const priceFormat = new Intl.NumberFormat("pl-PL", {style: "currency", currency: "PLN"});
+const usdFormat = new Intl.NumberFormat("pl-PL", {style: "currency", currency: "USD"});
 
 let collection = [];
 let activeStatus = "";
@@ -19,6 +20,7 @@ let originalDetail = null;
 let selectedSources = [];
 let lookupController = null;
 let photoController = null;
+let valuationController = null;
 let photoFiles = [];
 let scannedCode = null;
 let recognizedCode = null;
@@ -148,6 +150,7 @@ function hideEditor() {
     if (saving) return;
     editorEpoch++;
     cancelLookup();
+    resetValuation();
     clearPhotos();
     if (editor.open) editor.close();
 }
@@ -155,6 +158,7 @@ function hideEditor() {
 function resetEditor() {
     editorEpoch++;
     cancelLookup();
+    resetValuation();
     clearPhotos();
     form.reset();
     editingId = null;
@@ -216,11 +220,105 @@ async function openExisting(id) {
         $("save-item").textContent = "Zapisz zmiany";
         $("delete-item").hidden = false;
         $("copy-item").hidden = false;
+        $("valuation-section").hidden = false;
         renderSources();
         notice("page-message");
         if (!editor.open) editor.showModal();
     } catch (error) {
         if (epoch === editorEpoch) notice("page-message", error.message);
+    }
+}
+
+function resetValuation() {
+    valuationController?.abort();
+    valuationController = null;
+    $("valuation-section").hidden = true;
+    $("valuation-load").disabled = false;
+    $("valuation-message").hidden = true;
+    $("valuation-results").replaceChildren();
+}
+
+function valuationMessage(message) {
+    $("valuation-message").textContent = message;
+    $("valuation-message").hidden = !message;
+}
+
+function renderValuation(result) {
+    const categories = {
+        "loose-price": originalDetail.product.kind === "game" ? "Sama płyta / kartridż" : "Sam sprzęt",
+        "cib-price": "Komplet w pudełku (CIB)",
+        "new-price": "Nowy, fabrycznie zamknięty",
+        "graded-price": "Egzemplarz oceniony (graded)",
+        "box-only-price": "Samo pudełko",
+        "manual-only-price": "Sama instrukcja",
+    };
+    const item = originalDetail.item;
+    const contents = [item.has_disc, item.has_box, item.has_manual];
+    const matchingCategory = originalDetail.product.kind === "game" && contents.every(value => value != null)
+        ? {"100": "loose-price", "111": "cib-price", "010": "box-only-price", "001": "manual-only-price"}[contents.map(Number).join("")]
+        : null;
+    const source = node("a", "valuation-source", `${result.product.title} · ${result.product.platform}`);
+    source.href = result.product.url;
+    source.target = "_blank";
+    source.rel = "noopener noreferrer";
+    const table = node("table", "valuation-table");
+    const head = node("thead");
+    const headers = node("tr");
+    for (const label of ["Wariant", "USD", "PLN (około)"]) {
+        const cell = node("th", "", label);
+        cell.scope = "col";
+        headers.append(cell);
+    }
+    head.append(headers);
+    const rows = node("tbody");
+    for (const [key, label] of Object.entries(categories)) {
+        const price = result.prices[key];
+        const row = node("tr", key === matchingCategory ? "valuation-match" : "");
+        const name = node("th", "", label);
+        name.scope = "row";
+        if (key === matchingCategory) name.append(node("small", "", "Twój egzemplarz"));
+        row.append(name, node("td", "", price ? usdFormat.format(price.usd_cents / 100) : "—"),
+            node("td", "", price?.pln_grosz != null ? priceFormat.format(price.pln_grosz / 100) : "—"));
+        rows.append(row);
+    }
+    table.append(head, rows);
+    $("valuation-results").append(source, table);
+    if (result.rate_date) $("valuation-results").append(node("p", "hint", `Przeliczenie po średnim kursie NBP z ${result.rate_date}.`));
+    else if (Object.keys(result.prices).length) $("valuation-results").append(node("p", "hint", "Kurs NBP jest niedostępny. Pokazano ceny w USD."));
+    const messages = [result.matched_by === "gtin" ? "Dopasowano po EAN/UPC." : "Cena wybranej pozycji. Sprawdź region i wydanie."];
+    if (!Object.keys(result.prices).length) messages.push("PriceCharting nie zwróciło cen dla tej pozycji.");
+    valuationMessage(messages.join(" "));
+}
+
+async function loadValuation(pricechartingId) {
+    if (editingId === null || valuationController) return;
+    const controller = new AbortController();
+    valuationController = controller;
+    $("valuation-load").disabled = true;
+    $("valuation-results").replaceChildren();
+    valuationMessage("Pobieranie wyceny…");
+    try {
+        const body = pricechartingId ? {pricecharting_id: pricechartingId} : {};
+        const result = await api(`/api/collection/${editingId}/valuation`, {method: "POST", body, signal: controller.signal});
+        if (valuationController !== controller) return;
+        if (result.product) {
+            renderValuation(result);
+        } else if (result.candidates.length) {
+            valuationMessage("Wybierz pozycję z PriceCharting. Porównaj platformę, region i wydanie.");
+            for (const candidate of result.candidates) {
+                const label = [candidate.title, candidate.platform, candidate.upc].filter(Boolean).join(" · ");
+                $("valuation-results").append(lookupAction(label, () => loadValuation(candidate.id)));
+            }
+        } else {
+            valuationMessage("PriceCharting nie zwróciło pozycji do wyceny dla tego egzemplarza.");
+        }
+    } catch (error) {
+        if (valuationController === controller) valuationMessage(error.message);
+    } finally {
+        if (valuationController === controller) {
+            valuationController = null;
+            $("valuation-load").disabled = false;
+        }
     }
 }
 
@@ -827,6 +925,7 @@ $("scan-barcodes").addEventListener("click", () => identifyPhotos(true));
 $("identify-photos").addEventListener("click", () => identifyPhotos());
 $("lookup-local").addEventListener("click", () => lookup(false));
 $("lookup-online").addEventListener("click", () => lookup(true));
+$("valuation-load").addEventListener("click", () => loadValuation());
 for (const id of ["lookup-type", "lookup-value", "lookup-platform"]) {
     $(id).addEventListener("input", () => {
         cancelLookup();
