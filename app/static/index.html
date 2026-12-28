@@ -3,183 +3,208 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#18212d">
+  <meta name="theme-color" content="#ffffff">
   <title>GameVault | Kolekcja</title>
-  <script src="/theme.js"></script>
-  <link rel="stylesheet" href="/style.css?v=2">
-  <script src="/app.js?v=2" defer></script>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/theme.js?v=3"></script>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/style.css?v=5">
+  <script src="/cards.js?v=5" defer></script>
+  <script src="/app.js?v=5" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="/" aria-label="GameVault"><span class="brand-mark">GV</span><span>GameVault</span></a>
-      <nav class="header-actions" aria-label="Opcje aplikacji">
-        <a class="quiet-link" href="/api/export.csv">Eksport CSV</a>
-        <a class="quiet-link" href="/api/backup.sqlite3">Kopia bazy</a>
-        <select id="theme-select" class="theme-select" aria-label="Motyw kolorystyczny">
-          <option value="system">Motyw systemowy</option>
-          <option value="light">Motyw jasny</option>
-          <option value="dark">Motyw ciemny</option>
-        </select>
-      </nav>
-    </div>
+  <header class="sidebar">
+    <a class="brand" href="/"><img src="/favicon.svg" width="36" height="36" alt="">GameVault</a>
+    <nav aria-label="Widoki kolekcji">
+      <button data-view="" aria-pressed="true">Kolekcja</button>
+      <button data-view="wishlist" aria-pressed="false">Lista życzeń</button>
+      <button data-view="review" aria-pressed="false">Do uzupełnienia</button>
+    </nav>
+    <button id="open-settings" aria-haspopup="dialog">Ustawienia</button>
+    <a class="gallery-link" href="/">Podgląd publiczny</a>
   </header>
-
   <main class="page">
-    <div class="page-heading">
-      <div><h1>Moja kolekcja</h1><p>Gry, konsole i akcesoria w jednym miejscu.</p></div>
-      <button id="add-item" class="primary" type="button">+ Dodaj egzemplarz</button>
+    <div class="toolbar">
+      <input id="filter-query" aria-label="Szukaj nazwy, EAN lub modelu" type="search" placeholder="Szukaj nazwy, EAN lub modelu" autocomplete="off">
+      <button id="start-scan" class="primary">Skanuj kod</button>
+      <button id="add-item" class="secondary">Dodaj ręcznie</button>
     </div>
-
-    <section class="stats" aria-label="Podsumowanie kolekcji">
-      <div class="stat"><span>Posiadane</span><strong id="owned-count">—</strong></div>
-      <div class="stat"><span>Gry</span><strong id="game-count">—</strong></div>
-      <div class="stat"><span>Sprzęt i zestawy</span><strong id="hardware-count">—</strong></div>
-      <div class="stat"><span>Lista życzeń</span><strong id="wish-count">—</strong></div>
-    </section>
-
+    <div class="page-heading">
+      <div>
+        <h1 id="collection-heading">Moja kolekcja</h1>
+        <p id="stats" hidden>Posiadane <strong id="owned-count"></strong> · Gry <strong id="game-count"></strong> · Sprzęt i zestawy <strong id="hardware-count"></strong> · Lista życzeń <strong id="wish-count"></strong></p>
+      </div>
+      <button class="secondary" id="copy-wishlist" hidden>Kopiuj link do listy życzeń</button>
+      <button class="text-button" id="fetch-covers" disabled>Pobierz brakujące okładki</button>
+    </div>
     <div id="page-message" class="notice" role="status" hidden></div>
-    <section class="collection-panel" aria-labelledby="collection-heading">
-      <div class="collection-nav">
-        <div class="collection-actions">
-          <h2 id="collection-heading">Egzemplarze</h2>
-          <button type="button" class="secondary" id="fetch-covers" disabled>Pobierz brakujące okładki</button>
-        </div>
-        <div class="tabs" role="group" aria-label="Status kolekcji">
-          <button type="button" class="tab active" data-status="" aria-pressed="true">Wszystkie</button>
-          <button type="button" class="tab" data-status="owned" aria-pressed="false">Posiadane</button>
-          <button type="button" class="tab" data-status="wishlist" aria-pressed="false">Lista życzeń</button>
-        </div>
-      </div>
+    <details id="draft-panel" hidden open><summary id="draft-summary">Szkice</summary><div id="draft-list" class="lookup-results"></div></details>
+    <section aria-labelledby="collection-heading">
       <div class="filters">
-        <label class="search-filter"><span>Szukaj nazwy, EAN-u lub modelu</span><input id="filter-query" type="search" placeholder="np. Gran Turismo lub BLES-01034" autocomplete="off"></label>
-        <label><span>Platforma</span><select id="filter-platform"><option value="">Wszystkie platformy</option></select></label>
-        <label><span>Typ</span><select id="filter-kind"><option value="">Wszystkie typy</option><option value="game">Gry</option><option value="console">Konsole</option><option value="accessory">Akcesoria</option><option value="bundle">Zestawy</option></select></label>
-        <label><span>Do sprawdzenia</span><select id="filter-review"><option value="">Wszystkie</option><option value="photo">Bez zdjęcia</option><option value="manual">Bez instrukcji</option><option value="bundle">Z zestawu</option><option value="code">Kod do sprawdzenia</option></select></label>
+        <div id="filter-kind" role="group" aria-label="Typ produktu">
+          <button data-kind="" aria-pressed="true">Wszystko</button>
+          <button data-kind="game" aria-pressed="false">Gry</button>
+          <button data-kind="console" aria-pressed="false">Konsole</button>
+          <button data-kind="accessory" aria-pressed="false">Akcesoria</button>
+          <button data-kind="bundle" aria-pressed="false">Zestawy</button>
+        </div>
+        <select id="filter-platform" aria-label="Platforma"><option value="">Platforma</option></select>
+        <select id="filter-status" aria-label="Status"><option value="">Status</option><option value="owned">Posiadane</option></select>
+        <select id="filter-review" aria-label="Do uzupełnienia" hidden><option value="">Wszystkie braki</option><option value="photo">Bez zdjęcia</option><option value="manual">Bez instrukcji</option><option value="bundle">Z zestawu</option><option value="code">Sprawdź kod</option></select>
       </div>
-      <p class="result-count" id="result-count" aria-live="polite">Wczytywanie…</p>
-      <div id="collection" class="collection-grid"></div>
+      <p class="result-count" id="result-count" aria-live="polite"></p>
+      <div id="collection" class="collection-grid" aria-busy="true">
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+      </div>
       <div id="empty-state" class="empty-state" hidden>
         <strong id="empty-title">Pusta kolekcja</strong>
-        <p id="empty-text">Dodaj pierwszą grę, konsolę lub akcesorium.</p>
-        <button id="empty-add" class="secondary" type="button">Dodaj egzemplarz</button>
+        <p id="empty-text"></p>
+        <button id="empty-add" class="secondary">Dodaj egzemplarz</button>
       </div>
     </section>
-    <details id="draft-panel" class="collection-panel" hidden><summary id="draft-summary">Do uzupełnienia</summary><div id="draft-list" class="lookup-results"></div></details>
-    <details class="artwork-credits">
-      <summary>Źródła zdjęć i okładek</summary>
+    <footer><button class="text-button" id="open-about" aria-haspopup="dialog">O stronie</button></footer>
+  </main>
+  <dialog id="settings" aria-labelledby="settings-heading" class="info-dialog">
+    <form method="dialog" class="dialog-header"><h2 id="settings-heading">Ustawienia</h2><button class="close-button" aria-label="Zamknij">×</button></form>
+    <div class="dialog-body">
+      <label><span>Motyw</span><select id="theme-select">
+        <option value="system">Systemowy</option><option value="light">Jasny</option><option value="dark">Ciemny</option>
+      </select></label>
+      <h3>Eksport i kopie</h3>
+      <p class="hint">Pliki zawierają prywatne dane kolekcji, w tym ceny i numery seryjne.</p>
+      <div class="lookup-actions"><a class="secondary" href="/api/export.csv">Eksport CSV</a><a class="secondary" href="/api/backup.sqlite3">Kopia bazy SQLite</a></div>
+    </div>
+  </dialog>
+  <dialog id="about" aria-labelledby="about-heading" class="info-dialog">
+    <form method="dialog" class="dialog-header"><h2 id="about-heading">O stronie</h2><button class="close-button" aria-label="Zamknij">×</button></form>
+    <div class="artwork-credits">
+      <h3>Źródła zdjęć i okładek</h3>
       <p>Okładki gier pochodzą z <a href="https://www.igdb.com/">IGDB</a>, <a href="https://www.gametdb.com/">GameTDB</a> i <a href="https://github.com/libretro-thumbnails/libretro-thumbnails">Libretro</a>. Okładka może pochodzić z innego wydania regionalnego. Zdjęcia sprzętu są poglądowe i zostały zmniejszone.</p>
       <ul>
         <li>Evan-Amos, domena publiczna. <a href="https://commons.wikimedia.org/wiki/File:PlayStation-with-DualShock.png">PlayStation</a>, <a href="https://commons.wikimedia.org/wiki/File:PS3-slim-console.png">PS3 Slim</a>, <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-Move-Controller.png">PlayStation Move</a> i <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-3-PS-Move-Sharp-Shooter.jpg">Sharp Shooter</a>.</li>
         <li>Kskhh, <a href="https://commons.wikimedia.org/wiki/File:Sony_PlayStation_4_Slim.jpg">PS4 Slim</a> oraz Osh33m, <a href="https://commons.wikimedia.org/wiki/File:PlayStation_5_and_DualSense.jpg">PS5 i DualSense</a>. Miniatury udostępniono na licencji <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
       </ul>
-    </details>
-  </main>
-
+      <p>Inter i Space Grotesk · <a href="/fonts/OFL.txt">Autorzy i licencja SIL OFL</a></p>
+    </div>
+  </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="item-form" class="editor-form">
       <div class="dialog-header"><div><h2 id="editor-title">Dodaj egzemplarz</h2><p id="editor-subtitle">Wybierz produkt lub uzupełnij jego dane ręcznie.</p></div><button id="close-editor" type="button" class="close-button" aria-label="Zamknij">×</button></div>
       <div class="dialog-body">
         <div id="form-message" class="notice" role="status" hidden></div>
-        <div id="add-shortcuts" class="lookup-actions"><button type="button" class="secondary" id="start-scan">Skanuj EAN</button><button type="button" class="secondary" id="start-name">Szukaj gry</button><button type="button" class="secondary" id="start-model">Wpisz model</button></div>
-        <section id="photo-section" class="photo-panel">
-          <div class="subheading photo-heading"><h3>Dodaj ze zdjęcia</h3></div>
-          <p class="hint">Gry skanuj po EAN/UPC. Do odczytu numeru modelu sprzętu zrób wyraźne zdjęcie etykiety MODEL / MODEL NO.</p>
-          <div class="photo-actions">
-            <button id="take-photo" type="button" class="primary">Zrób zdjęcie</button>
-            <button id="choose-photos" type="button" class="secondary">Wybierz zdjęcia</button>
-            <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
-            <input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
-          </div>
-          <div id="photo-list" class="photo-list" aria-label="Wybrane zdjęcia"></div>
-          <div class="photo-status"><button id="scan-barcodes" type="button" class="primary" disabled>Skanuj EAN/UPC</button><button id="identify-photos" type="button" class="secondary" disabled>Odczytaj etykietę przez AI</button><span id="photo-progress" class="hint" role="status"></span></div>
-          <div id="photo-evidence" class="photo-evidence" aria-live="polite"></div>
-        </section>
-        <section id="lookup-section" class="lookup-panel">
-          <h3>Wyszukaj produkt / potwierdź wydanie</h3>
-          <div class="lookup-inputs">
-            <label><span>Szukaj według</span><select id="lookup-type"><option value="name">Nazwa</option><option value="gtin">EAN / UPC</option><option value="model_code">Numer modelu</option><option value="disc_code">Kod wydania</option></select></label>
-            <label><span>Identyfikator lub nazwa</span><input id="lookup-value" placeholder="np. CFI-1016A" autocomplete="off" maxlength="160"></label>
-            <label><span>Platforma (opcjonalnie)</span><input id="lookup-platform" list="platforms" autocomplete="off" maxlength="160"></label>
-          </div>
-          <div class="lookup-actions"><button id="lookup-local" type="button" class="secondary">Szukaj w katalogu</button><button id="lookup-online" type="button" class="secondary">Sprawdź online</button></div>
+        <ol id="add-steps" aria-label="Etapy dodawania"><li>Skan</li><li>Wydanie</li><li>Stan i cena</li></ol>
+        <div id="scan-step">
+          <div id="add-shortcuts" class="lookup-actions"><button type="button" class="secondary" id="start-name">Szukaj gry</button><button type="button" class="secondary" id="start-model">Wpisz model</button></div>
+          <section id="photo-section" class="photo-panel">
+            <div class="subheading photo-heading"><h3>Zeskanuj kod z opakowania</h3></div>
+            <p class="hint">Po dodaniu zdjęcia odczytamy EAN/UPC. Do odczytu numeru modelu sprzętu zrób wyraźne zdjęcie etykiety MODEL / MODEL NO.</p>
+            <div class="photo-actions">
+              <button id="take-photo" type="button" class="primary">Zrób zdjęcie</button>
+              <button id="choose-photos" type="button" class="secondary">Wybierz zdjęcia</button>
+              <input id="camera-input" type="file" accept="image/*" capture="environment" hidden>
+              <input id="photos-input" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+            </div>
+            <div id="photo-list" class="photo-list" aria-label="Wybrane zdjęcia"></div>
+            <div class="photo-status"><button id="scan-barcodes" type="button" class="secondary" hidden>Odczytaj ponownie</button><button id="identify-photos" type="button" class="secondary" disabled>Odczytaj etykietę przez AI</button><span id="photo-progress" class="hint" role="status"></span></div>
+            <div id="photo-evidence" class="photo-evidence" aria-live="polite"></div>
+          </section>
+          <section id="lookup-section" class="lookup-panel">
+            <h3>Wyszukaj w katalogu</h3>
+            <div class="lookup-inputs">
+              <label><span>Szukaj według</span><select id="lookup-type"><option value="name">Nazwa</option><option value="gtin">EAN / UPC</option><option value="model_code">Numer modelu</option><option value="disc_code">Kod wydania</option></select></label>
+              <label><span>Identyfikator lub nazwa</span><input id="lookup-value" placeholder="np. CFI-1016A" autocomplete="off" maxlength="160"></label>
+              <label><span>Platforma (opcjonalnie)</span><input id="lookup-platform" list="platforms" autocomplete="off" maxlength="160"></label>
+            </div>
+            <div class="lookup-actions"><button id="lookup-local" type="button" class="secondary">Szukaj w katalogu</button><button id="lookup-online" type="button" class="secondary">Sprawdź online</button></div>
+            <p class="hint">Numer seryjny pozostaw w danych egzemplarza – nie wpisuj go w wyszukiwarce.</p>
+            <div id="lookup-results" aria-live="polite" class="lookup-results"></div>
+          </section>
+        </div>
           <div class="lookup-actions" id="active-gtin" hidden>
             <strong id="active-gtin-value"></strong><button type="button" class="text-button" id="correct-gtin">Popraw</button><button type="button" class="text-button" id="remove-gtin">Usuń</button><button type="button" class="secondary" id="save-draft">Odłóż do uzupełnienia</button>
             <label class="inline-check" id="confirm-gtin-label"><input id="confirm-gtin" type="checkbox"><span>Powiąż kod z tym wydaniem</span></label>
             <label class="inline-check" id="draft-preview-label" hidden><input id="draft-preview" type="checkbox"><span>Zachowaj w szkicu wycinek kodu</span></label>
           </div>
-          <p class="hint">Numer seryjny pozostaw w danych egzemplarza – nie wpisuj go w wyszukiwarce.</p>
-          <div id="lookup-results" aria-live="polite" class="lookup-results"></div>
-        </section>
-
-        <div id="existing-product" class="notice positive" hidden><span>Wybrano istniejące wydanie. Dodajesz kolejny egzemplarz.</span><button id="detach-product" class="text-button" type="button">Utwórz nowe wydanie</button></div>
-        <fieldset id="product-fields">
-          <legend>Dane wydania</legend>
-          <div class="form-grid">
-            <label class="wide"><span>Nazwa produktu *</span><input name="title" required maxlength="200" placeholder="np. Need for Speed: ProStreet"></label>
-            <label><span>Typ *</span><select name="kind" required><option value="game">Gra</option><option value="console">Konsola</option><option value="accessory">Akcesorium</option><option value="bundle">Zestaw</option></select></label>
-            <label><span>Platforma</span><input name="platform" list="platforms" maxlength="160" placeholder="np. PS3" autocomplete="off"></label>
-            <datalist id="platforms"><option value="PS1"></option><option value="PS2"></option><option value="PS3"></option><option value="PS4"></option><option value="PS5"></option><option value="PSP"></option><option value="PS Vita"></option><option value="Xbox"></option><option value="Nintendo Switch"></option><option value="PC"></option></datalist>
-            <label><span>Wydanie</span><input name="edition" maxlength="160" placeholder="np. Platinum"></label>
-            <label><span>Numer modelu</span><input name="model_code" maxlength="40" placeholder="np. CECHC04"></label>
-            <label><span>Producent</span><input name="manufacturer" maxlength="160"></label>
-            <label><span>Region</span><input name="region" maxlength="160" placeholder="np. PAL EUR"></label>
-          </div>
-          <details class="advanced"><summary>Więcej danych wydania</summary><div class="form-grid">
-            <label><span>Język opakowania</span><input name="packaging_language" maxlength="160"></label>
-            <label><span>Język gry</span><input name="game_language" maxlength="160"></label>
-            <label><span>Rok wydania</span><input name="release_year" type="number" min="1950" max="2100" step="1"></label>
-            <label><span>Wydawca</span><input name="publisher" maxlength="160"></label>
-            <label><span>Fabryczna pamięć (GB)</span><input name="factory_storage_gb" type="number" min="0" max="2147483647" step="1"></label>
-            <label class="wide"><span>Adres okładki lub zdjęcia katalogowego</span><input name="cover_path" inputmode="url" maxlength="300" autocomplete="off" placeholder="https://images.igdb.com/…"></label>
-            <input name="igdb_id" type="hidden">
-          </div></details>
-          <div class="subheading"><h3>Identyfikatory produktu</h3><button id="add-identifier" type="button" class="text-button">+ Dodaj kod</button></div>
-          <div id="identifiers"></div>
-        </fieldset>
-        <section id="item-art" class="lookup-panel" hidden>
-          <h3>Zdjęcie na karcie</h3>
-          <div id="item-art-preview"></div>
-          <div class="lookup-actions">
-            <button type="button" class="secondary" id="choose-own-photo">Użyj własnego zdjęcia</button>
-            <input id="own-photo-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
-            <button type="button" class="text-button" id="remove-own-photo" hidden>Usuń własne zdjęcie</button>
-            <button type="button" class="secondary" id="find-cover">Znajdź okładkę</button>
-          </div>
-          <div id="cover-results" class="lookup-results" aria-live="polite"></div>
-        </section>
-
-        <fieldset id="item-fields">
-          <legend>Mój egzemplarz</legend>
-          <div class="form-grid">
-            <label><span>Status</span><select name="status"><option value="owned">Posiadany</option><option value="wishlist">Lista życzeń</option></select></label>
-            <label class="inline-check"><input name="from_bundle" type="checkbox"><span>Egzemplarz z zestawu</span></label>
-            <label><span>Stan</span><input name="condition" list="conditions" maxlength="160" placeholder="np. Dobry"><datalist id="conditions"><option value="Nowy"></option><option value="Bardzo dobry"></option><option value="Dobry"></option><option value="Dostateczny"></option><option value="Uszkodzony"></option></datalist></label>
-            <label><span>Cena zakupu (PLN)</span><input name="purchase_price" type="number" min="0" max="21474836.47" step="0.01" inputmode="decimal"></label>
-            <label><span>Data zakupu</span><input name="purchase_date" type="date"></label>
-            <label><span>Numer seryjny (prywatny)</span><input name="serial_number" maxlength="160" autocomplete="off"></label>
-            <label><span>Kod produkcji</span><input name="production_code" maxlength="160" placeholder="np. DATE CODE"></label>
-            <label><span>Rzeczywista pamięć (GB)</span><input name="current_storage_gb" type="number" min="0" max="2147483647" step="1"></label>
-            <label class="wide"><span>Notatki</span><textarea name="notes" rows="3" maxlength="10000"></textarea></label>
-          </div>
-          <details class="advanced"><summary>Kompletność zestawu</summary><div class="form-grid completeness">
-            <label><span>Płyta / kartridż</span><select name="has_disc"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
-            <label><span>Pudełko</span><select name="has_box"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
-            <label><span>Instrukcja</span><select name="has_manual"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
-            <label class="inline-check"><input name="manual_not_applicable" type="checkbox"><span>Instrukcja nie dotyczy</span></label>
-          </div></details>
-        </fieldset>
-        <section id="valuation-section" class="lookup-panel" aria-labelledby="valuation-title" hidden>
-          <div class="valuation-header">
-            <h3 id="valuation-title">Wycena PriceCharting</h3>
-            <button id="valuation-load" type="button" class="secondary">Sprawdź cenę</button>
-          </div>
-          <p id="valuation-message" class="hint" role="status" hidden></p>
-          <div id="valuation-results" class="lookup-results"></div>
-        </section>
+        <div id="release-step">
+          <div id="existing-product" class="notice positive" hidden><span>Wybrano istniejące wydanie. Dodajesz kolejny egzemplarz.</span><button id="detach-product" class="text-button" type="button">Utwórz nowe wydanie</button></div>
+          <fieldset id="product-fields">
+            <legend>Dane wydania</legend>
+            <div class="form-grid">
+              <label class="wide"><span>Nazwa produktu *</span><input name="title" required maxlength="200" placeholder="np. Need for Speed: ProStreet"></label>
+              <label><span>Typ *</span><select name="kind" required><option value="game">Gra</option><option value="console">Konsola</option><option value="accessory">Akcesorium</option><option value="bundle">Zestaw</option></select></label>
+              <label><span>Platforma</span><input name="platform" list="platforms" maxlength="160" placeholder="np. PS3" autocomplete="off"></label>
+              <datalist id="platforms"><option value="PS1"></option><option value="PS2"></option><option value="PS3"></option><option value="PS4"></option><option value="PS5"></option><option value="PSP"></option><option value="PS Vita"></option><option value="Xbox"></option><option value="Nintendo Switch"></option><option value="PC"></option></datalist>
+              <label><span>Wydanie</span><input name="edition" maxlength="160" placeholder="np. Platinum"></label>
+              <label><span>Numer modelu</span><input name="model_code" maxlength="40" placeholder="np. CECHC04"></label>
+              <label><span>Producent</span><input name="manufacturer" maxlength="160"></label>
+              <label><span>Region</span><input name="region" maxlength="160" placeholder="np. PAL EUR"></label>
+            </div>
+            <details class="advanced"><summary>Więcej danych wydania</summary><div class="form-grid">
+              <label><span>Język opakowania</span><input name="packaging_language" maxlength="160"></label>
+              <label><span>Język gry</span><input name="game_language" maxlength="160"></label>
+              <label><span>Rok wydania</span><input name="release_year" type="number" min="1950" max="2100" step="1"></label>
+              <label><span>Wydawca</span><input name="publisher" maxlength="160"></label>
+              <label><span>Fabryczna pamięć (GB)</span><input name="factory_storage_gb" type="number" min="0" max="2147483647" step="1"></label>
+              <label class="wide"><span>Adres okładki lub zdjęcia katalogowego</span><input name="cover_path" inputmode="url" maxlength="300" autocomplete="off" placeholder="https://images.igdb.com/…"></label>
+              <input name="igdb_id" type="hidden">
+            </div></details>
+            <div class="subheading"><h3>Identyfikatory produktu</h3><button id="add-identifier" type="button" class="text-button">+ Dodaj kod</button></div>
+            <div id="identifiers"></div>
+          </fieldset>
+          <section id="item-art" class="lookup-panel" hidden>
+            <h3>Zdjęcie na karcie</h3>
+            <div id="item-art-preview"></div>
+            <p class="hint" id="cover-privacy"></p>
+            <div class="lookup-actions">
+              <button type="button" class="secondary" id="choose-own-photo">Użyj własnego zdjęcia</button>
+              <button type="button" class="secondary" id="toggle-public-cover" hidden></button>
+              <input id="own-photo-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+              <button type="button" class="text-button" id="remove-own-photo" hidden>Usuń własne zdjęcie</button>
+              <button type="button" class="secondary" id="find-cover">Znajdź okładkę</button>
+            </div>
+            <div id="cover-results" class="lookup-results" aria-live="polite"></div>
+          </section>
+        </div>
+        <div id="copy-step">
+          <fieldset id="item-fields">
+            <legend>Mój egzemplarz</legend>
+            <div class="form-grid">
+              <label><span>Status</span><select name="status"><option value="owned">Posiadany</option><option value="wishlist">Lista życzeń</option></select></label>
+              <label class="inline-check"><input name="from_bundle" type="checkbox"><span>Egzemplarz z zestawu</span></label>
+              <label><span>Stan</span><input name="condition" list="conditions" maxlength="160" placeholder="np. Dobry"><datalist id="conditions"><option value="Nowy"></option><option value="Bardzo dobry"></option><option value="Dobry"></option><option value="Dostateczny"></option><option value="Uszkodzony"></option></datalist></label>
+              <label><span>Cena zakupu (PLN)</span><input name="purchase_price" type="number" min="0" max="21474836.47" step="0.01" inputmode="decimal"></label>
+              <label><span>Data zakupu</span><input name="purchase_date" type="date"></label>
+              <label><span>Numer seryjny (prywatny)</span><input name="serial_number" maxlength="160" autocomplete="off"></label>
+            </div>
+            <details class="advanced"><summary>Pamięć, kod produkcji i notatki</summary><div class="form-grid">
+              <label><span>Kod produkcji</span><input name="production_code" maxlength="160" placeholder="np. DATE CODE"></label>
+              <label><span>Rzeczywista pamięć (GB)</span><input name="current_storage_gb" type="number" min="0" max="2147483647" step="1"></label>
+              <label class="wide"><span>Notatki</span><textarea name="notes" rows="3" maxlength="10000"></textarea></label>
+            </div></details>
+            <details class="advanced"><summary>Kompletność zestawu</summary><div class="form-grid completeness">
+              <label><span>Płyta / kartridż</span><select name="has_disc"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
+              <label><span>Pudełko</span><select name="has_box"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
+              <label><span>Instrukcja</span><select name="has_manual"><option value="">Nieustalone</option><option value="true">Tak</option><option value="false">Nie</option></select></label>
+              <label class="inline-check"><input name="manual_not_applicable" type="checkbox"><span>Instrukcja nie dotyczy</span></label>
+            </div></details>
+          </fieldset>
+          <section id="valuation-section" class="lookup-panel" aria-labelledby="valuation-title" hidden>
+            <div class="valuation-header">
+              <h3 id="valuation-title">Wycena PriceCharting</h3>
+              <button id="valuation-load" type="button" class="secondary">Sprawdź cenę</button>
+            </div>
+            <p id="valuation-message" class="hint" role="status" hidden></p>
+            <div id="valuation-results" class="lookup-results"></div>
+          </section>
+        </div>
         <section id="sources-section" hidden><h3>Źródła</h3><ul id="selected-sources" class="source-list"></ul></section>
       </div>
-      <footer class="dialog-footer"><div class="edit-actions"><button id="delete-item" class="danger-text" type="button" hidden>Usuń</button><button id="copy-item" class="text-button" type="button" hidden>Dodaj kopię</button><button id="own-item" class="secondary" type="button" hidden>Już mam</button></div><div class="save-actions"><button id="cancel-editor" class="secondary" type="button">Anuluj</button><button id="save-next" class="secondary" type="submit">Zapisz i skanuj następny</button><button id="save-item" class="primary" type="submit">Zapisz egzemplarz</button></div></footer>
+      <footer class="dialog-footer"><div class="edit-actions"><button id="delete-item" class="danger-text" type="button" hidden>Usuń</button><button id="copy-item" class="text-button" type="button" hidden>Dodaj kopię</button><button id="own-item" class="secondary" type="button" hidden>Już mam</button></div><div class="save-actions"><button id="cancel-editor" class="secondary" type="button">Anuluj</button><button id="step-back" class="secondary" type="button">Wstecz</button><button id="step-next" class="primary" type="button">Dalej</button><button id="save-next" class="secondary" type="submit">Zapisz i skanuj następny</button><button id="save-item" class="primary" type="submit">Zapisz egzemplarz</button></div></footer>
     </form>
   </dialog>
 </body>

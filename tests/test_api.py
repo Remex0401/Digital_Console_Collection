@@ -37,9 +37,74 @@ class APITests(unittest.TestCase):
 
     def test_health_and_static_ui(self):
         self.assertEqual(self.client.get("/api/health").json(), {"status": "ok"})
-        self.assertIn("Moja kolekcja", self.client.get("/").text)
+        gallery = self.client.get("/").text
+        self.assertIn("Moja kolekcja", gallery)
+        self.assertIn('href="/admin"', gallery)
+        self.assertNotIn("/app.js", gallery)
+        self.assertIn("/app.js", self.client.get("/admin").text)
         self.assertEqual(self.client.get("/app.js").status_code, 200)
         self.assertEqual(self.client.get("/style.css").status_code, 200)
+
+    def test_public_gallery_only_lists_owned_releases_and_catalogue_art(self):
+        detail = self.add_game()
+        item_id = detail["item"]["id"]
+        second = self.client.post("/api/collection", json={
+            "product_id": detail["product"]["id"], "item": {"notes": "private"},
+        })
+        self.assertEqual(second.status_code, 201)
+        photo = io.BytesIO()
+        Image.new("RGB", (4, 4), "red").save(photo, format="JPEG")
+        upload = self.client.post(f"/api/collection/{item_id}/photo",
+                                  files={"image": ("private.jpg", photo.getvalue(), "image/jpeg")})
+        self.assertEqual(upload.status_code, 200)
+        expected = [{"title": "Need for Speed: ProStreet", "platform": "PS2",
+                     "kind": "game", "image_url": None}]
+        self.assertEqual(self.client.get("/api/gallery").json(), expected)
+        self.assertEqual(self.client.delete(f"/api/collection/{second.json()['item']['id']}").status_code, 204)
+        self.assertEqual(self.client.get("/api/gallery").json(), expected)
+        change = self.client.patch(f"/api/collection/{item_id}", json={"item": {"status": "wishlist"}})
+        self.assertEqual(change.status_code, 200)
+        self.assertEqual(self.client.get("/api/gallery").json(), [])
+        self.assertEqual(self.client.get("/api/gallery?status=wishlist").json(), expected)
+        self.assertEqual(self.client.get("/api/gallery?status=all").status_code, 422)
+        self.assertIn('href="/wishlist"', self.client.get("/wishlist").text)
+
+    def test_public_game_thumbnail_can_be_revoked_and_replacement_stays_private(self):
+        detail = self.add_game()
+        path = f"/api/collection/{detail['item']['id']}"
+        photo = io.BytesIO()
+        Image.new("RGB", (850, 600), "blue").save(photo, format="JPEG")
+        files = {"image": ("photo.jpg", photo.getvalue(), "image/jpeg")}
+        for action in ("hide", "replace", "delete"):
+            result = self.client.post(path + "/photo", files=files)
+            self.assertFalse(result.json()["public_cover"])
+            shared = self.client.patch(path + "/public-cover", json={"visible": True})
+            self.assertTrue(shared.json()["public_cover"])
+            url = self.client.get("/api/gallery").json()[0]["image_url"]
+            self.assertRegex(url, r"^/api/gallery/covers/[a-f0-9]{32}$")
+            thumbnail = self.client.get(url)
+            self.assertEqual(thumbnail.headers["content-type"], "image/jpeg")
+            self.assertEqual(max(Image.open(io.BytesIO(thumbnail.content)).size), 480)
+            if action == "hide":
+                self.client.patch(path + "/public-cover", json={"visible": False})
+            elif action == "replace":
+                self.client.post(path + "/photo", files=files)
+            else:
+                self.client.delete(path + "/photo")
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertIsNone(self.client.get("/api/gallery").json()[0]["image_url"])
+
+    def test_hardware_photo_cannot_be_published_as_a_game_cover(self):
+        item = self.client.post("/api/collection", json={
+            "product": {"title": "PlayStation", "kind": "console"},
+            "item": {"status": "wishlist", "serial_number": "private"},
+        }).json()["item"]
+        path = f"/api/collection/{item['id']}"
+        photo = io.BytesIO()
+        Image.new("RGB", (10, 10), "green").save(photo, format="JPEG")
+        self.client.post(path + "/photo", files={"image": ("hw.jpg", photo.getvalue(), "image/jpeg")})
+        self.assertEqual(self.client.patch(path + "/public-cover", json={"visible": True}).status_code, 422)
+        self.assertIsNone(self.client.get("/api/gallery?status=wishlist").json()[0]["image_url"])
 
     def test_crud_and_filters(self):
         detail = self.add_game()

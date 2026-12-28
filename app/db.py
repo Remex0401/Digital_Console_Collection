@@ -69,6 +69,22 @@ CREATE TABLE IF NOT EXISTS item_photos (
     jpeg BLOB NOT NULL
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS public_covers (
+    item_id INTEGER PRIMARY KEY REFERENCES item_photos(item_id) ON DELETE CASCADE,
+    preview BLOB NOT NULL,
+    token TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16))))
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS unpublish_replaced_photo
+AFTER UPDATE OF jpeg ON item_photos BEGIN
+    DELETE FROM public_covers WHERE item_id=NEW.item_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS unpublish_reclassified_game
+AFTER UPDATE OF kind ON products WHEN NEW.kind <> 'game' BEGIN
+    DELETE FROM public_covers WHERE item_id IN (SELECT id FROM collection WHERE product_id=NEW.id);
+END;
+
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     gtin TEXT NOT NULL,
@@ -202,9 +218,13 @@ class Database:
             product = connection.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
             identifiers = connection.execute("SELECT * FROM identifiers WHERE product_id=? ORDER BY id", (product_id,)).fetchall()
             sources = connection.execute("SELECT * FROM sources WHERE product_id=? ORDER BY id", (product_id,)).fetchall()
-            photo = connection.execute("SELECT 1 FROM item_photos WHERE item_id=?", (item_id,)).fetchone()
+            photo = connection.execute(
+                "SELECT token FROM item_photos LEFT JOIN public_covers USING(item_id) WHERE item_id=?",
+                (item_id,),
+            ).fetchone()
             return {"item": dict(item), "product": dict(product), "identifiers": [dict(row) for row in identifiers],
-                    "sources": [dict(row) for row in sources], "has_photo": photo is not None}
+                    "sources": [dict(row) for row in sources], "has_photo": photo is not None,
+                    "public_cover": bool(photo and photo["token"] and product["kind"] == "game")}
 
     @staticmethod
     def _check_gtin(connection, product_id, canonical, replace_ids=()):
@@ -288,6 +308,38 @@ class Database:
     def delete_draft(self, draft_id):
         with self.connect() as connection:
             return connection.execute("DELETE FROM drafts WHERE id=?", (draft_id,)).rowcount > 0
+
+    def set_public_cover(self, item_id: int, photo: bytes | None, preview: bytes | None):
+        with self.connect() as connection:
+            if preview is None:
+                connection.execute("DELETE FROM public_covers WHERE item_id=?", (item_id,))
+                return True
+            return connection.execute(
+                """INSERT INTO public_covers(item_id,preview)
+                   SELECT f.item_id, ? FROM item_photos f JOIN collection c ON c.id=f.item_id
+                   JOIN products p ON p.id=c.product_id WHERE f.item_id=? AND p.kind='game' AND f.jpeg=?
+                   ON CONFLICT(item_id) DO UPDATE SET preview=excluded.preview""", (preview, item_id, photo)
+            ).rowcount == 1
+
+    def public_cover(self, token: str):
+        with self.connect() as connection:
+            row = connection.execute(
+                """SELECT pc.preview FROM public_covers pc
+                   JOIN collection c ON c.id=pc.item_id JOIN products p ON p.id=c.product_id
+                   WHERE pc.token=? AND p.kind='game' AND c.status IN ('owned','wishlist')""", (token,)
+            ).fetchone()
+            return row[0] if row else None
+
+    def public_releases(self, status: str) -> list[dict]:
+        """One card per release in the requested public list."""
+        with self.connect() as connection:
+            return [dict(row) for row in connection.execute(
+                """SELECT p.title, p.platform, p.kind, p.cover_path, p.model_code, min(pc.token) AS cover_token
+                   FROM products p JOIN collection c ON c.product_id=p.id
+                   LEFT JOIN public_covers pc ON pc.item_id=c.id AND p.kind='game'
+                   WHERE c.status=? GROUP BY p.id
+                   ORDER BY casefold(p.title), p.platform, p.id""", (status,)
+            )]
 
     def list_items(self, *, query: str = "", platform: str = "", kind: str = "", status: str = "") -> list[dict]:
         conditions, params = [], []

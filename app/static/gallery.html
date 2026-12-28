@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>GameVault | Kolekcja</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/theme.js?v=3"></script>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/style.css?v=5">
+  <script src="/cards.js?v=5" defer></script>
+  <script src="/gallery.js?v=5" defer></script>
+</head>
+<body class="gallery">
+  <header class="gallery-header">
+    <div class="page">
+      <a class="brand" href="/"><img src="/favicon.svg" width="36" height="36" alt="">GameVault</a>
+      <nav aria-label="Publiczne listy">
+        <a href="/">Kolekcja</a>
+        <a href="/wishlist">Lista życzeń</a>
+      </nav>
+      <a class="login primary" href="/admin">Zaloguj</a>
+    </div>
+  </header>
+  <main class="page">
+    <div class="page-heading">
+      <div class="gallery-title">
+        <h1 id="collection-heading">Moja kolekcja</h1>
+        <button id="copy-wishlist" class="secondary" hidden>Kopiuj link</button>
+      </div>
+      <input id="filter-query" aria-label="Szukaj w kolekcji" type="search" placeholder="Szukaj tytułu lub platformy" autocomplete="off">
+    </div>
+    <div id="page-message" class="notice" role="status" hidden></div>
+    <section aria-labelledby="collection-heading">
+      <div class="filters">
+        <div id="filter-kind" role="group" aria-label="Typ produktu">
+          <button data-kind="" aria-pressed="true">Wszystko</button>
+          <button data-kind="game" aria-pressed="false">Gry</button>
+          <button data-kind="console" aria-pressed="false">Konsole</button>
+          <button data-kind="accessory" aria-pressed="false">Akcesoria</button>
+          <button data-kind="bundle" aria-pressed="false">Zestawy</button>
+        </div>
+        <select id="filter-platform" aria-label="Platforma"><option value="">Platforma</option></select>
+      </div>
+      <p class="result-count" id="result-count" aria-live="polite"></p>
+      <div id="collection" class="collection-grid" aria-busy="true">
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+        <div class="skeleton" aria-hidden="true"></div>
+      </div>
+      <div id="empty-state" class="empty-state" hidden>
+        <strong id="empty-title">Pusta kolekcja</strong>
+        <p id="empty-text"></p>
+      </div>
+    </section>
+    <footer>
+      <button class="text-button" id="open-about" aria-haspopup="dialog">O stronie</button>
+      <select id="theme-select" aria-label="Motyw">
+        <option value="system">Motyw systemowy</option>
+        <option value="light">Motyw jasny</option>
+        <option value="dark">Motyw ciemny</option>
+      </select>
+    </footer>
+  </main>
+  <dialog id="about" aria-labelledby="about-heading" class="info-dialog">
+    <form method="dialog" class="dialog-header"><h2 id="about-heading">O stronie</h2><button class="close-button" aria-label="Zamknij">×</button></form>
+    <div class="artwork-credits">
+      <h3>Źródła zdjęć i okładek</h3>
+      <p>Okładki gier pochodzą z <a href="https://www.igdb.com/">IGDB</a>, <a href="https://www.gametdb.com/">GameTDB</a> i <a href="https://github.com/libretro-thumbnails/libretro-thumbnails">Libretro</a>. Okładka może pochodzić z innego wydania regionalnego. Zdjęcia sprzętu są poglądowe i zostały zmniejszone.</p>
+      <ul>
+        <li>Evan-Amos, domena publiczna. <a href="https://commons.wikimedia.org/wiki/File:PlayStation-with-DualShock.png">PlayStation</a>, <a href="https://commons.wikimedia.org/wiki/File:PS3-slim-console.png">PS3 Slim</a>, <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-Move-Controller.png">PlayStation Move</a> i <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-3-PS-Move-Sharp-Shooter.jpg">Sharp Shooter</a>.</li>
+        <li>Kskhh, <a href="https://commons.wikimedia.org/wiki/File:Sony_PlayStation_4_Slim.jpg">PS4 Slim</a> oraz Osh33m, <a href="https://commons.wikimedia.org/wiki/File:PlayStation_5_and_DualSense.jpg">PS5 i DualSense</a>. Miniatury udostępniono na licencji <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
+      </ul>
+      <p>Inter i Space Grotesk · <a href="/fonts/OFL.txt">Autorzy i licencja SIL OFL</a></p>
+    </div>
+  </dialog>
+</body>
+</html>

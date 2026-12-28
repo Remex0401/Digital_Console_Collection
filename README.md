@@ -23,13 +23,38 @@ Open `http://127.0.0.1:8000` on the Docker host. By default, GameVault listens o
 ssh -L 8000:127.0.0.1:8000 USER@DOCKER_HOST
 ```
 
-For direct access from a trusted LAN, set `APP_BIND` in `.env` to the Docker host's LAN IP and run `docker compose up -d gamevault` again. Open `http://HOST_LAN_IP:8000`. Set `APP_PORT` to use a different host port. GameVault has no built-in sign-in, so restrict access to a trusted network or use an authenticated gateway.
+Open `/` to browse the gallery or `/admin` to manage the collection. The application has no built-in sign-in. Anyone who can reach the backend directly can read the entire database, change the collection and invoke the AI service. Keep the backend private and install the gateway before sharing the gallery.
 
 SQLite lives in the `gamevault-data` volume at `/data/gamevault.sqlite3`. Rebuilding the image preserves this volume. Use `docker compose down` to stop the stack while keeping the data. The `-v` flag removes named volumes.
 
+### Run behind an authenticated gateway
+
+The production overlay in `deploy/compose.auth.yaml` publishes only Nginx. Use a recent Docker Compose v2 with support for `!reset`. Terminate HTTPS at a trusted proxy or tunnel before the gateway. Restrict HTTP access to that private connection. Basic Auth requires transport encryption to protect the credentials.
+
+On a new Linux host, run the following as root in the project directory. Install the configuration before publishing a hostname. The password prompt requires `htpasswd` from apache2-utils.
+
+```bash
+install -d -m 700 /etc/gamevault
+install -m 644 deploy/nginx.conf /etc/gamevault/nginx.conf
+install -m 644 deploy/compose.auth.yaml /etc/gamevault/compose.auth.yaml
+ln -s /etc/gamevault/compose.auth.yaml compose.override.yaml
+docker pull nginx:stable-bookworm
+htpasswd -B -c /etc/gamevault/htpasswd gamevault
+chgrp "$(docker run --rm --entrypoint id nginx:stable-bookworm -g nginx)" /etc/gamevault/htpasswd
+chmod 640 /etc/gamevault/htpasswd
+```
+
+Keep `APP_BIND=127.0.0.1` in `.env`. Set `GATEWAY_BIND` to the private interface used by the HTTPS proxy. Use `docker compose up -d --build --wait gamevault gateway` for deployments, including after a restore. Check `docker compose ps` to confirm that only the gateway publishes a host port. For password changes, run `htpasswd -B /etc/gamevault/htpasswd gamevault`, reapply the file ownership and mode above, then recreate the gateway so the bind mount uses the new file.
+
+The gallery at `/` and the wishlist at `/wishlist` are both public. Each list shows a release once. Use **Kopiuj link** on the wishlist to share its permanent URL. Visitors can see titles, platforms, product types and artwork. Keep personal information out of titles and platform names. Copy details, original photos, notes, prices and serial numbers stay private.
+
+To display your own game cover, open the saved game in `/admin`, upload the photo and select **Udostępnij jako okładkę**. Review the picture before sharing. The public thumbnail has a maximum edge of 480 pixels and takes priority over catalogue artwork. **Ukryj okładkę** revokes its URL immediately. Replacing or deleting the photo also revokes the URL. Hardware and draft photos stay private.
+
+After deployment, verify that anonymous GET requests to `/`, `/wishlist`, `/api/gallery`, `/api/gallery?status=wishlist`, published `/api/gallery/covers/{token}` thumbnails and the gallery assets return 200. Expect 401 for `/admin`, all other API routes (including CSV and SQLite) and all writes. Use **Zaloguj** to open the full application over HTTPS. Browsers can cache Basic Auth credentials. **Podgląd publiczny** changes views without signing out. On a shared device, use a private browser session and close all private windows afterwards.
+
 ### Back up and restore
 
-The **Database backup** button, labelled **Kopia bazy** in the Polish interface, downloads a consistent SQLite snapshot, including transactions committed to the WAL. The backup contains private collection data, including any saved serial numbers. It includes cover URLs, pending drafts, and photos explicitly saved to copies. Uploaded scan photos are used for identification and discarded.
+Open **Ustawienia** and select **Kopia bazy SQLite** to download a consistent SQLite snapshot, including transactions committed to the WAL. The backup contains private collection data, including any saved serial numbers. It includes cover URLs, pending drafts, and photos explicitly saved to copies. Uploaded scan photos are used for identification and discarded.
 
 To restore `gamevault-backup.sqlite3` on a new host with an empty volume, place the backup in the repository directory and run:
 
@@ -71,9 +96,9 @@ GameVault queries online sources when you select **Sprawdź online**. For EAN lo
 
 ### Add a copy from photos
 
-1. Select **Dodaj egzemplarz**, then **Zrób zdjęcie** or **Wybierz zdjęcia**.
+1. Select **Skanuj kod**, then **Zrób zdjęcie** or **Wybierz zdjęcia**. Use **Dodaj ręcznie** to skip this step.
 2. Photograph the barcode on the game box or the **MODEL / MODEL NO.** label on the hardware.
-3. Select **Skanuj EAN/UPC**. ZXing runs locally and shows the digits it reads. GameVault checks the local catalogue when it finds one code. If it finds several, select the code from the correct package. To read a hardware label with Ollama, use **Odczytaj etykietę przez AI**.
+3. ZXing automatically scans the photos on the GameVault server and shows the digits it reads. GameVault checks the local catalogue when it finds one code. If it finds several, select the code from the correct package. To read a hardware label with Ollama, use **Odczytaj etykietę przez AI**.
 4. If the code has no local match, select **Sprawdź online** to search online or **Szukaj po nazwie** to search by title. Select a result to fill the form, check the details, and save. You can save a copy from a bundle even if it has no barcode.
 
 The active EAN stays visible while you search by title. Select **Powiąż kod z tym wydaniem** to use it for subsequent scans. Local results show existing copies and let you correct the assignment without adding a copy. Use **Odłóż do uzupełnienia** to keep an EAN as a draft, or **Zapisz i skanuj następny** to start a new form after saving.

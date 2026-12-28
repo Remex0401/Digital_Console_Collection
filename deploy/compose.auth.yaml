@@ -1,0 +1,17 @@
+services:
+  gamevault:
+    ports: !reset []
+
+  gateway:
+    image: nginx:stable-bookworm
+    restart: unless-stopped
+    depends_on:
+      gamevault:
+        condition: service_healthy
+    ports:
+      - "${GATEWAY_BIND:-127.0.0.1}:${APP_PORT:-8000}:8080"
+    volumes:
+      - /etc/gamevault/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/gamevault/htpasswd:/etc/nginx/htpasswd:ro
+    security_opt:
+      - no-new-privileges:true

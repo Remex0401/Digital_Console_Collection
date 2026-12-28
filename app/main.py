@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -99,6 +99,32 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         item["image_url"] = f"/api/collection/{item_id}/photo" if item["has_photo"] else item["product"]["image_url"]
         return item
 
+    @app.get("/")
+    @app.get("/wishlist")
+    def gallery():
+        return FileResponse(STATIC_DIR / "gallery.html")
+
+    @app.get("/admin")
+    def admin():
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/gallery")
+    def gallery_items(status: Status = "owned"):
+        # Never pass a product or copy dictionary through to anonymous clients.
+        return [
+            {"title": release["title"], "platform": release["platform"], "kind": release["kind"],
+             "image_url": (f"/api/gallery/covers/{release['cover_token']}" if release["cover_token"]
+                           else product_artwork(release)["image_url"])}
+            for release in database().public_releases(status)
+        ]
+
+    @app.get("/api/gallery/covers/{token}")
+    def gallery_cover(token: str):
+        jpeg = database().public_cover(token)
+        if jpeg is None:
+            raise HTTPException(404, "Brak publicznej okładki.")
+        return Response(jpeg, media_type="image/jpeg")
+
     @app.get("/api/health")
     def health():
         with database().connect() as connection:
@@ -152,6 +178,16 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.delete("/api/collection/{item_id}/photo")
     def remove_photo(item_id: int):
         database().save_photo(item_id, None)
+        return item_or_404(item_id)
+
+    @app.patch("/api/collection/{item_id}/public-cover")
+    def share_cover(item_id: int, visible: Annotated[bool, Body(embed=True)]):
+        photo = database().get_photo(item_id) if visible else None
+        if visible and not photo:
+            raise HTTPException(404, "Brak własnego zdjęcia.")
+        preview = jpeg_preview(open_photo(photo), 480) if visible else None
+        if not database().set_public_cover(item_id, photo, preview):
+            raise HTTPException(422, "Wybierz zdjęcie gry, aby udostępnić okładkę.")
         return item_or_404(item_id)
 
     @app.get("/api/drafts")
