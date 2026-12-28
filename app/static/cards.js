@@ -45,11 +45,11 @@ function collectionCard(item, metadata, onEdit) {
         card.setAttribute("aria-label", `Edytuj ${item.title}`);
         card.addEventListener("click", onEdit);
     }
-    const art = thumbnail(item);
-    if (item.platform) art.append(node("span", "platform-tag", item.platform));
     const info = node("div", "card-info");
-    info.append(node("strong", "card-title", item.title), node("span", "card-meta", metadata));
-    card.append(art, info);
+    info.append(node("strong", "card-title", item.title));
+    if (item.platform) info.append(node("span", "platform-tag", item.platform));
+    info.append(node("span", "card-meta", metadata));
+    card.append(thumbnail(item), info);
     return {card, info};
 }
 

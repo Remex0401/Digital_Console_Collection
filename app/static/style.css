@@ -105,9 +105,10 @@ button { border: 0; border-radius: 8px; padding: 10px 15px; font-weight: 650; mi
 .sidebar button:hover { background: var(--hover); }
 .sidebar [aria-pressed=true] { color: var(--accent); background: var(--subtle); font-weight: 600; }
 :root[data-theme=dark] .sidebar [aria-pressed=true] { background: var(--surface); }
-.page { width: 100%; max-width: 1560px; margin: 0 auto; padding: 24px 32px 48px; min-width: 0; }
+.page { width: 100%; max-width: 1560px; margin: 0 auto; padding: 16px 24px 48px; min-width: 0; }
+.sidebar + .page { margin-inline: 0; }
 .toolbar, .page-heading, .filters, #filter-kind { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-.toolbar, .page-heading { margin-bottom: 20px; }
+.toolbar, .page-heading { margin-bottom: 12px; }
 .toolbar input { flex: 1 1 240px; padding-inline: 18px; }
 .toolbar button, .toolbar input, #filter-kind button { min-height: 44px; border-radius: 10px; }
 .toolbar button, #filter-kind button { padding: 9px 18px; font-weight: 600; }
@@ -139,7 +140,7 @@ input, select, textarea { min-width: 0; width: 100%; padding: 10px 11px; border:
 input::placeholder, textarea::placeholder { color: var(--placeholder); opacity: 1; }
 
 textarea { resize: vertical; }
-.result-count { margin: 12px 0; color: var(--muted); font-size: 12px; }
+.result-count { margin: 8px 0; color: var(--muted); font-size: 12px; }
 .collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; }
 .skeleton, .item-card { background: var(--surface); min-width: 0; border-radius: 14px; overflow: hidden; }
 .skeleton::before, .skeleton::after { content: ""; display: block; background: var(--hover); aspect-ratio: 3/4; }
@@ -153,6 +154,7 @@ button.item-card:hover { box-shadow: 0 0 0 2px var(--card-hover); }
 .card-info, .candidate-info { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .card-info { width: 100%; padding: 12px; font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
 .card-title { font-size: 14px; line-height: 1.4; font-weight: 600; }
+.platform-tag { align-self: flex-start; max-width: 100%; padding: 2px 7px; border-radius: 6px; background: var(--accent-tag); color: var(--ink); font-size: 12px; font-weight: 600; }
 .card-meta { color: var(--muted); }
 .card-status { color: var(--success); }
 .missing { color: var(--warning); }
@@ -167,10 +169,6 @@ button.item-card:hover { box-shadow: 0 0 0 2px var(--card-hover); }
 .thumbnail-console .thumbnail-placeholder { width: 58%; height: 23%; border-left-width: 2px; border-bottom-width: 5px; }
 .thumbnail-accessory .thumbnail-placeholder { width: 52%; height: 30%; border-left-width: 2px; border-radius: 45%; }
 .thumbnail-bundle .thumbnail-placeholder { width: 45%; height: 30%; border-width: 2px; box-shadow: 4px -4px 0 -2px var(--hover), 5px -5px 0 -1px currentColor; }
-.platform-tag { position: absolute; max-width: 90%; overflow-wrap: anywhere; font: 700 22px "Space Grotesk", Inter, sans-serif; color: var(--label); }
-.item-card .thumbnail-placeholder { display: none; }
-.item-card .product-thumbnail:not(:has(.platform-tag)) .thumbnail-placeholder { display: block; }
-.thumbnail-loaded .platform-tag { bottom: 8px; left: 8px; padding: 4px 8px; border-radius: 6px; background: #0f172ae6; color: #fff; font: 600 12px Inter, sans-serif; }
 .page footer { margin-top: 20px; }
 .info-dialog { width: min(520px, calc(100% - 28px)); height: auto; max-height: 90dvh; margin: auto; }
 .info-dialog .dialog-header { align-items: center; }
@@ -266,7 +264,7 @@ body.gallery { display: block; }
   .sidebar nav { display: flex; flex-wrap: wrap; }
   .sidebar button { width: auto; }
   .brand { margin: 0 auto 0 0; }
-  .page { padding: 20px; }
+  .page { padding: 14px 20px 32px; }
 }
 @media (max-width: 690px) {
   .gallery-header .page { flex-wrap: wrap; }
@@ -277,7 +275,7 @@ body.gallery { display: block; }
   .gallery #filter-query { flex-basis: 100%; }
   .sidebar nav { order: 1; width: 100%; justify-content: space-between; }
   .sidebar nav button { padding: 7px 5px; font-size: clamp(11px, 3.2vw, 14px); text-align: center; flex-grow: 1; }
-  .page { padding: 16px 12px 32px; }
+  .page { padding: 12px 12px 32px; }
   .toolbar, .filters, .page-heading { gap: 8px; }
   .toolbar input { flex-basis: 100%; }
   .toolbar button { flex: 1; padding-inline: 7px; }
