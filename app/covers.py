@@ -10,7 +10,6 @@ import httpx
 from .artwork import GAMETDB_IMAGE_HOST, LIBRETRO_IMAGE_HOST, is_catalog_cover
 from .lookup import canonical_platform, title_key
 
-
 LIBRETRO_REPOS = {
     "PS1": "Sony_-_PlayStation",
     "PS2": "Sony_-_PlayStation_2",
@@ -23,11 +22,16 @@ LIBRETRO_REPOS = {
     "Nintendo 3DS": "Nintendo_-_Nintendo_3DS",
 }
 DISC_CODE = re.compile(r"B[CL][A-Z]{2}[0-9]{5}")
-REGION_TAG = re.compile(r" \((Europe|USA|Japan|World|Asia|Korea|Australia|France|Germany|Spain|Italy|Poland)(?:, [^()]*)?\)", re.I)
-EXTRA_TAG = re.compile(r"\((?:beta|demo|proto(?:type)?|bonus disc|sample|disc (?:[2-9]|[0-9]{2,}))(?:[ )]|$)", re.I)
+REGION_TAG = re.compile(
+    r" \((Europe|USA|Japan|World|Asia|Korea|Australia|France|Germany|Spain|Italy|Poland)(?:, [^()]*)?\)", re.I
+)
+EXTRA_TAG = re.compile(
+    r"\((?:beta|demo|proto(?:type)?|bonus disc|sample|disc (?:[2-9]|[0-9]{2,}))(?:[ )]|$)", re.I
+)
 TITLE_SUFFIX = re.compile(
     r"\s+(?:PL|Platinum|Essentials|\((?:PS[1-5]|PSP|PS Vita|Wii(?: U)?|Platinum|Essentials|"
-    r"Collector['’]s Edition|Anniversary Edition)\))$", re.I
+    r"Collector['’]s Edition|Anniversary Edition)\))$",
+    re.I,
 )
 SOURCE_ERRORS = (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError)
 
@@ -48,8 +52,10 @@ def get_index(client, url, **kwargs):
 def libretro_index(client, repo):
     endpoint = f"https://api.github.com/repos/libretro-thumbnails/{repo}/git/trees/"
     root = get_index(client, endpoint + "master").json()
-    folder = next((entry["sha"] for entry in root["tree"]
-                   if entry["path"] == "Named_Boxarts" and entry["type"] == "tree"), "")
+    folder = next(
+        (entry["sha"] for entry in root["tree"] if entry["path"] == "Named_Boxarts" and entry["type"] == "tree"),
+        "",
+    )
     if not re.fullmatch(r"[a-f0-9]{40}", folder):
         raise ValueError("Missing Libretro cover directory")
     listing = get_index(client, endpoint + folder).json()
@@ -62,19 +68,23 @@ def libretro_index(client, repo):
             continue
         stem = name[:-4]
         region = REGION_TAG.search(stem)
-        if region and EXTRA_TAG.search(stem[region.start():]):
+        if region and EXTRA_TAG.search(stem[region.start() :]):
             continue
-        key = cover_title_key(stem[:region.start()] if region else stem)
+        key = cover_title_key(stem[: region.start()] if region else stem)
         url = f"{LIBRETRO_IMAGE_HOST}/libretro-thumbnails/{repo}/master/Named_Boxarts/{quote(name, safe='')}"
         if key and len(url) <= 300 and is_catalog_cover(url):
             index[key].append((region[1].casefold() if region else "", name, url))
     return index
 
 
+def polish_packaging(game):
+    return (game.get("packaging_language") or "").strip().casefold() in {"pl", "polish", "polski", "polska"}
+
+
 def libretro_cover(game, matches):
     preferences = ["europe", "world", "", "usa", "japan"]
     region = (game["region"] or "").casefold()
-    if region in {"pl", "poland", "polska"}:
+    if region in {"pl", "poland", "polska"} or polish_packaging(game):
         preferences.insert(0, "poland")
     if region in {"ntsc-u", "ntsc-u/c", "us", "usa", "north america"}:
         preferences.insert(0, "usa")
@@ -82,9 +92,14 @@ def libretro_cover(game, matches):
         preferences.insert(0, "japan")
     if not matches:
         return None
-    _, _, url = min(matches, key=lambda match: (
-        preferences.index(match[0]) if match[0] in preferences else len(preferences), len(match[1]), match[1]
-    ))
+    _, _, url = min(
+        matches,
+        key=lambda match: (
+            preferences.index(match[0]) if match[0] in preferences else len(preferences),
+            len(match[1]),
+            match[1],
+        ),
+    )
     return url
 
 
@@ -102,19 +117,21 @@ def ps3_index(client):
 
 def ps3_cover(client, game, matches):
     local_codes = [entry["canonical_value"] for entry in game["identifiers"] if entry["type"] == "disc_serial"]
-    polish = (game["packaging_language"] or "").casefold() in {"pl", "polish", "polski", "polska"}
+    polish = polish_packaging(game)
     region = (game["region"] or "").casefold()
     order = ("E", "U", "J")
     if region in {"ntsc-u", "ntsc-u/c", "us", "usa"}:
         order = ("U", "E", "J")
     elif region in {"ntsc-j", "jp", "japan"}:
         order = ("J", "E", "U")
-    codes = sorted(set(matches), key=lambda code: (
-        code not in local_codes, order.index(code[2]) if code[2] in order else len(order), code
-    ))
+    codes = sorted(
+        set(matches),
+        key=lambda code: (code not in local_codes, order.index(code[2]) if code[2] in order else len(order), code),
+    )
     for code in codes[:4]:
         default = {"U": "US", "J": "JA"}.get(code[2], "EN")
-        languages = ("PL", default) if (polish or region in {"pl", "poland", "polska"}) and code in local_codes else (default,)
+        prefer_pl = polish or region in {"pl", "poland", "polska"}
+        languages = ("PL", default) if prefer_pl and (code in local_codes or code[2] == "E") else (default,)
         for language in languages:
             url = f"{GAMETDB_IMAGE_HOST}/ps3/cover/{language}/{code}.jpg"
             response = client.head(url)
@@ -144,7 +161,7 @@ def find_covers(client, games):
             yield from ((game, None, "unavailable") for game in group)
             continue
 
-        def find(game):
+        def find(game, index=index, platform=platform):
             title = game["title"]
             matches = index.get(cover_title_key(title))
             while not matches:
@@ -154,7 +171,9 @@ def find_covers(client, games):
                 title = shorter
                 matches = index.get(cover_title_key(title))
             try:
-                url = ps3_cover(client, game, matches or ()) if platform == "PS3" else libretro_cover(game, matches)
+                url = (
+                    ps3_cover(client, game, matches or ()) if platform == "PS3" else libretro_cover(game, matches)
+                )
             except SOURCE_ERRORS:
                 return game, None, "unavailable"
             return game, url, "found" if url else "not_found"

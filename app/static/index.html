@@ -8,9 +8,9 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script src="/theme.js?v=3"></script>
   <link rel="stylesheet" href="/fonts/fonts.css">
-  <link rel="stylesheet" href="/style.css?v=6">
-  <script src="/cards.js?v=6" defer></script>
-  <script src="/app.js?v=8" defer></script>
+  <link rel="stylesheet" href="/style.css?v=7">
+  <script src="/cards.js?v=7" defer></script>
+  <script src="/app.js?v=10" defer></script>
 </head>
 <body>
   <header class="sidebar">
@@ -50,7 +50,19 @@
         </div>
         <select id="filter-platform" aria-label="Platforma"><option value="">Platforma</option></select>
         <select id="filter-status" aria-label="Status"><option value="">Status</option><option value="owned">Posiadane</option></select>
-        <select id="filter-review" aria-label="Do uzupełnienia" hidden><option value="">Wszystkie braki</option><option value="photo">Bez zdjęcia</option><option value="manual">Bez instrukcji</option><option value="bundle">Z zestawu</option><option value="code">Sprawdź kod</option></select>
+        <select id="filter-language" aria-label="Język opakowania"></select>
+        <select id="filter-offers" aria-label="Oferty" hidden><option value="">Oferty</option><option value="none">Bez oferty</option><option value="linked">Z ofertą</option></select>
+        <select id="filter-review" aria-label="Do uzupełnienia" hidden>
+          <option value="">Wszystkie braki</option>
+          <option value="barcode">Gry bez EAN/UPC</option>
+          <option value="language">Nieznany język opakowania</option>
+          <option value="model">Sprzęt bez modelu</option>
+          <option value="offer">Życzenia bez oferty</option>
+          <option value="photo">Bez zdjęcia</option>
+          <option value="manual">Bez instrukcji</option>
+          <option value="bundle">Z zestawu</option>
+          <option value="code">Sprawdź kod</option>
+        </select>
       </div>
       <p class="result-count" id="result-count" aria-live="polite"></p>
       <div id="collection" class="collection-grid" aria-busy="true">
@@ -127,7 +139,7 @@
         </div>
           <div class="lookup-actions" id="active-gtin" hidden>
             <strong id="active-gtin-value"></strong><button type="button" class="text-button" id="correct-gtin">Popraw</button><button type="button" class="text-button" id="remove-gtin">Usuń</button><button type="button" class="secondary" id="save-draft">Odłóż do uzupełnienia</button>
-            <label class="inline-check" id="confirm-gtin-label"><input id="confirm-gtin" type="checkbox"><span>Powiąż kod z tym wydaniem</span></label>
+            <label class="inline-check" id="confirm-gtin-label"><input id="confirm-gtin" type="checkbox"><span>Powiąż kod z tym wydaniem. Bez zaznaczenia nowe powiązanie nie zostanie zapisane.</span></label>
             <label class="inline-check" id="draft-preview-label" hidden><input id="draft-preview" type="checkbox"><span>Zachowaj w szkicu wycinek kodu</span></label>
           </div>
         <div id="release-step">
@@ -143,9 +155,10 @@
               <label><span>Numer modelu</span><input name="model_code" maxlength="40" placeholder="np. CECHC04"></label>
               <label><span>Producent</span><input name="manufacturer" maxlength="160"></label>
               <label><span>Region</span><input name="region" maxlength="160" placeholder="np. PAL EUR"></label>
+              <label><span>Język opakowania</span><input name="packaging_language" maxlength="160" list="packaging-options" placeholder="np. Polski"></label>
+              <datalist id="packaging-options"><option value="Polski"></option><option value="Angielski"></option><option value="Niemiecki"></option><option value="Duński"></option><option value="Fiński"></option></datalist>
             </div>
             <details class="advanced"><summary>Więcej danych wydania</summary><div class="form-grid">
-              <label><span>Język opakowania</span><input name="packaging_language" maxlength="160"></label>
               <label><span>Język gry</span><input name="game_language" maxlength="160"></label>
               <label><span>Rok wydania</span><input name="release_year" type="number" min="1950" max="2100" step="1"></label>
               <label><span>Wydawca</span><input name="publisher" maxlength="160"></label>
@@ -154,12 +167,17 @@
               <input name="igdb_id" type="hidden">
             </div></details>
             <div class="subheading"><h3>Identyfikatory produktu</h3><button id="add-identifier" type="button" class="text-button">+ Dodaj kod</button></div>
+            <div id="edit-barcode" hidden>
+              <button type="button" id="scan-existing" class="secondary">Skanuj kod do tego wydania</button>
+              <input id="existing-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+              <div id="existing-results" class="lookup-results" role="status"></div>
+            </div>
             <div id="identifiers"></div>
           </fieldset>
           <section id="item-art" class="lookup-panel" hidden>
             <h3>Zdjęcie na karcie</h3>
             <div id="item-art-preview"></div>
-            <p class="hint">Własne zdjęcie będzie widoczne w publicznym podglądzie.</p>
+            <p class="hint">Zdjęcie będzie publiczne. Przed zapisem zasłoń numery seryjne i dane osobowe widoczne na zdjęciu.</p>
             <div class="lookup-actions">
               <button type="button" class="secondary" id="choose-own-photo">Użyj własnego zdjęcia</button>
               <input id="own-photo-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
@@ -175,16 +193,19 @@
             <div class="form-grid">
               <label><span>Status</span><select name="status"><option value="owned">Posiadany</option><option value="wishlist">Lista życzeń</option></select></label>
               <label class="inline-check"><input name="from_bundle" type="checkbox"><span>Egzemplarz z zestawu</span></label>
+              <label class="inline-check"><input name="barcode_not_applicable" type="checkbox"><span>Na egzemplarzu nie ma kodu EAN/UPC</span></label>
               <label><span>Stan</span><input name="condition" list="conditions" maxlength="160" placeholder="np. Dobry"><datalist id="conditions"><option value="Nowy"></option><option value="Bardzo dobry"></option><option value="Dobry"></option><option value="Dostateczny"></option><option value="Uszkodzony"></option></datalist></label>
               <label><span>Cena zakupu (PLN)</span><input name="purchase_price" type="number" min="0" max="21474836.47" step="0.01" inputmode="decimal"></label>
               <label><span>Data zakupu</span><input name="purchase_date" type="date"></label>
               <label><span>Numer seryjny (prywatny)</span><input name="serial_number" maxlength="160" autocomplete="off"></label>
             </div>
-            <label id="wishlist-links-field" hidden>
-              <span>Linki do ofert</span>
-              <textarea name="wishlist_links" rows="3" maxlength="21000" placeholder="https://…" aria-describedby="wishlist-links-help"></textarea>
-              <small id="wishlist-links-help" class="hint">Jeden link w wierszu, maksymalnie 10. Linki pojawią się na publicznej liście życzeń.</small>
-            </label>
+            <div id="wishlist-links-field" hidden>
+              <label><span>Linki do ofert</span>
+                <textarea name="wishlist_links" rows="3" maxlength="21000" placeholder="https://…" aria-describedby="wishlist-links-help"></textarea>
+              </label>
+              <small id="wishlist-links-help" class="hint">Jeden link w wierszu, maksymalnie 10. Pełne adresy będą publiczne. Wklej link do oferty bez danych konta i kodów dostępu.</small>
+              <div id="offer-search" class="lookup-actions"></div>
+            </div>
             <details class="advanced"><summary>Pamięć, kod produkcji i notatki</summary><div class="form-grid">
               <label><span>Kod produkcji</span><input name="production_code" maxlength="160" placeholder="np. DATE CODE"></label>
               <label><span>Rzeczywista pamięć (GB)</span><input name="current_storage_gb" type="number" min="0" max="2147483647" step="1"></label>

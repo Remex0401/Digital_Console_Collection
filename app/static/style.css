@@ -124,6 +124,11 @@ h3 { font-size: 15px; }
 #filter-kind button:hover { border-color: var(--accent); }
 #filter-kind [aria-pressed=true] { color: var(--primary-text); background: var(--primary); border-color: var(--primary); }
 .filters select { width: auto; max-width: 100%; min-height: 44px; border-color: var(--line); }
+#filter-language { max-width: min(100%, 220px); }
+#offer-search a { color: var(--accent); font-weight: 600; padding-block: 6px; }
+#edit-barcode { margin-block: 10px; }
+.thumbnail-error::after { content: "Błąd zdjęcia"; position: absolute; bottom: 8%; font-size: 12px; }
+.candidate .thumbnail-error::after { display: none; }
 #draft-panel { background: var(--surface); padding: 14px; margin-bottom: 20px; border-radius: 12px; }
 #draft-panel summary { cursor: pointer; font-weight: 600; }
 #add-steps { display: flex; gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }

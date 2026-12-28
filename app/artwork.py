@@ -3,16 +3,13 @@
 import re
 from pathlib import Path
 
-
 IGDB_IMAGE_HOST = "https://images.igdb.com"
 GAMETDB_IMAGE_HOST = "https://art.gametdb.com"
 LIBRETRO_IMAGE_HOST = "https://raw.githubusercontent.com"
 IGDB_COVERS = re.compile(
     re.escape(IGDB_IMAGE_HOST) + r"/igdb/image/upload/t_cover_(?:small|big)(?:_2x)?/[A-Za-z0-9_]+\.jpg"
 )
-GAMETDB_COVERS = re.compile(
-    re.escape(GAMETDB_IMAGE_HOST) + r"/ps3/cover/[A-Z]{2}/[A-Z]{4}[0-9]{5}\.jpg"
-)
+GAMETDB_COVERS = re.compile(re.escape(GAMETDB_IMAGE_HOST) + r"/ps3/cover/[A-Z]{2}/[A-Z]{4}[0-9]{5}\.jpg")
 LIBRETRO_COVERS = re.compile(
     re.escape(LIBRETRO_IMAGE_HOST) + r"/libretro-thumbnails/[A-Za-z0-9_-]+/master/Named_Boxarts/"
     r"(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+\.png"
@@ -37,7 +34,9 @@ def igdb_cover(image_id):
 
 def validate_cover(value):
     if value is not None and value not in MODEL_PHOTO_URLS and not is_catalog_cover(value):
-        raise ValueError("Podaj bezpośredni adres okładki z IGDB, GameTDB, Libretro lub zdjęcia z lokalnego katalogu.")
+        raise ValueError(
+            "Podaj bezpośredni adres okładki z IGDB, GameTDB, Libretro lub zdjęcia z lokalnego katalogu."
+        )
     return value
 
 

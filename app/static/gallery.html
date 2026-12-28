@@ -8,9 +8,9 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script src="/theme.js?v=3"></script>
   <link rel="stylesheet" href="/fonts/fonts.css">
-  <link rel="stylesheet" href="/style.css?v=6">
-  <script src="/cards.js?v=6" defer></script>
-  <script src="/gallery.js?v=8" defer></script>
+  <link rel="stylesheet" href="/style.css?v=7">
+  <script src="/cards.js?v=7" defer></script>
+  <script src="/gallery.js?v=9" defer></script>
 </head>
 <body class="gallery">
   <header class="gallery-header">
@@ -42,6 +42,8 @@
           <button data-kind="bundle" aria-pressed="false">Zestawy</button>
         </div>
         <select id="filter-platform" aria-label="Platforma"><option value="">Platforma</option></select>
+        <select id="filter-language" aria-label="Język opakowania" hidden></select>
+        <select id="filter-offers" aria-label="Oferty" hidden><option value="">Oferty</option><option value="none">Bez oferty</option><option value="linked">Z ofertą</option></select>
       </div>
       <p class="result-count" id="result-count" aria-live="polite"></p>
       <div id="collection" class="collection-grid" aria-busy="true">

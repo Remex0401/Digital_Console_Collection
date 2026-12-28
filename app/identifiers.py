@@ -8,8 +8,7 @@ def normalize_gtin(value: str) -> str:
     value = value.strip()
     if not re.fullmatch(r"[0-9]{8}|[0-9]{12,14}", value):
         raise ValueError("GTIN musi mieć 8, 12, 13 lub 14 cyfr ASCII.")
-    checksum = sum(int(digit) * (3 if i % 2 == 0 else 1)
-                   for i, digit in enumerate(reversed(value[:-1])))
+    checksum = sum(int(digit) * (3 if i % 2 == 0 else 1) for i, digit in enumerate(reversed(value[:-1])))
     if (-checksum) % 10 != int(value[-1]):
         raise ValueError("Niepoprawna cyfra kontrolna GTIN.")
     return value.zfill(14)
@@ -38,4 +37,3 @@ def gtin_in_text(gtin: str, text: str) -> bool:
         except ValueError:
             continue
     return False
-

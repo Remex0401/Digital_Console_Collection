@@ -9,7 +9,6 @@ from .artwork import validate_cover
 from .identifiers import normalize_code, normalize_gtin
 from .lookup import canonical_platform
 
-
 Kind = Literal["game", "console", "accessory", "bundle"]
 Status = Literal["owned", "wishlist"]
 IdentifierType = Literal["ean13", "upc", "gtin", "disc_serial", "model_code", "manufacturer_product_code"]
@@ -61,6 +60,7 @@ class ItemInput(InputModel):
     has_manual: bool | None = None
     manual_not_applicable: bool = False
     from_bundle: bool = False
+    barcode_not_applicable: bool = False
     condition: ShortText | None = None
     serial_number: ShortText | None = None
     production_code: ShortText | None = None
@@ -107,7 +107,7 @@ class CreateItem(InputModel):
         if self.product_id is not None and (self.identifiers or self.sources):
             raise ValueError("Nie nadpisuj danych istniejącego produktu podczas dodawania kopii.")
         if self.confirmed_gtin is not None:
-            if self.product_id is None or self.item.from_bundle:
+            if self.product_id is None or self.item.from_bundle or self.item.barcode_not_applicable:
                 raise ValueError("Potwierdzenie kodu dotyczy istniejącego wydania poza zestawem.")
             normalize_gtin(self.confirmed_gtin)
         return self
@@ -136,7 +136,9 @@ class DraftInput(GtinInput):
 
 
 class BindGtin(GtinInput):
-    replace_product_ids: list[Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=list, max_length=100)
+    replace_product_ids: list[Annotated[int, Field(gt=0, strict=True)]] = Field(
+        default_factory=list, max_length=100
+    )
 
 
 class LookupBody(InputModel):

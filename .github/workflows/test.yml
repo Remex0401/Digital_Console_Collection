@@ -1,0 +1,35 @@
+name: Test GameVault
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  application:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - name: Check release contents
+        run: python tools/package.py
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+      - name: Check application and browser
+        run: |
+          ruff check app tests tools
+          ruff format --check app tests tools
+          python -m unittest discover -s tests -v
+          for script in app/static/*.js; do node --check "$script"; done
+          python -m tests.browser_smoke
+      - name: Test gateway and encrypted restore
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age
+          bash tests/stack.sh

@@ -39,6 +39,7 @@ async function api(path, {method = "GET", body, signal} = {}) {
     const configuration = {method, signal, cache: "no-store"};
     if (body !== undefined) {
         if (body instanceof FormData) {
+            configuration.headers = {"X-GameVault-Upload": "1"};
             configuration.body = body;
         } else {
             configuration.headers = {"Content-Type": "application/json"};
@@ -65,6 +66,7 @@ function switchView(next) {
     }
     $("collection-heading").textContent = {wishlist: "Lista życzeń", review: "Do uzupełnienia"}[view] || "Moja kolekcja";
     $("filter-review").hidden = view !== "review";
+    $("filter-offers").hidden = view !== "wishlist";
     $("copy-wishlist").hidden = view !== "wishlist";
     $("filter-status").hidden = view !== "";
     $("draft-panel").hidden = view !== "review" || !drafts.length;
@@ -79,6 +81,22 @@ function completeness(item) {
     const missing = parts.filter(([present]) => present === 0).map(([, name]) => name);
     if (missing.length) return "Brak " + missing.join(", ");
     return parts.every(([present]) => present) ? "Komplet" : "";
+}
+
+function reviewChecks(item) {
+    const game = item.kind === "game";
+    return {
+        barcode: game && item.status === "owned" && !item.from_bundle && !item.barcode_not_applicable
+            && !item.identifiers.some(identifier => isGtin(identifier.type)),
+        language: game && !item.packaging_language,
+        model: ["console", "accessory"].includes(item.kind) && !item.model_code
+            && !item.identifiers.some(identifier => identifier.type === "model_code"),
+        offer: item.status === "wishlist" && !item.offer_count,
+        photo: !item.image_url,
+        manual: game && item.has_manual === 0 && !item.manual_not_applicable,
+        bundle: item.from_bundle,
+        code: item.identifiers.some(identifier => !identifier.verified),
+    };
 }
 
 function renderCollection() {
@@ -101,9 +119,11 @@ function renderCollection() {
     const numericCode = validGtin(query) ? gtinKey(query) : "";
     const code = query.toUpperCase().replace(/[^A-Z0-9]/g, "");
     const items = collection.filter(item => {
-        const checks = {photo: !item.image_url, manual: item.has_manual === 0 && !item.manual_not_applicable,
-            bundle: item.from_bundle, code: item.identifiers.some(identifier => !identifier.verified)};
-        if (view === "review" && !(filter ? checks[filter] : Object.values(checks).some(Boolean))) return false;
+        if (view === "review") {
+            const checks = reviewChecks(item);
+            if (!(filter ? checks[filter] : Object.values(checks).some(Boolean))) return false;
+        }
+        if (!matchesPackaging(item) || !matchesOffers(item.offer_count)) return false;
         if ((status && item.status !== status) || (activeKind && item.kind !== activeKind)
             || (platform.value && item.platform !== platform.value)) return false;
         const title = [item.title, item.edition || "", item.model_code || ""].join(" ").toLocaleLowerCase("pl");
@@ -116,9 +136,12 @@ function renderCollection() {
     const cards = items.map(item => {
         const meta = [kindNames[item.kind] || item.kind, item.region, item.edition, item.model_code, item.condition];
         const {card, info} = collectionCard(item, meta.filter(Boolean).join(" · "), () => openExisting(item.id));
+        if (item.packaging_language) info.append(node("span", "card-meta", "Opakowanie · " + item.packaging_language));
+        if (view === "review" && reviewChecks(item).barcode) info.append(node("span", "missing", "Brak EAN/UPC"));
         const state = completeness(item);
         if (state) info.append(node("span", state.startsWith("Brak") ? "missing" : "card-status", state));
-        if (item.status === "wishlist") info.append(node("span", "wishlist", "Lista życzeń"));
+        if (item.status === "wishlist") info.append(node("span", "wishlist", item.offer_count
+            ? "Lista życzeń · oferty " + item.offer_count : "Lista życzeń · bez oferty"));
         if (item.purchase_price_grosz !== null) info.append(node("span", "card-price", priceFormat.format(item.purchase_price_grosz / 100)));
         return card;
     });
@@ -131,7 +154,7 @@ function renderCollection() {
 async function loadCollection() {
     try {
         collection = await api("/api/collection");
-        updatePlatforms(collection);
+        updateFilters(collection);
         collectionReady = true;
         renderCollection();
         notice("page-message");
@@ -151,6 +174,17 @@ $("fetch-covers").addEventListener("click", async () => {
     fetchingCovers = true;
     button.disabled = true;
     notice("page-message", "Szukanie brakujących okładek w katalogach…");
+    const progress = new AbortController();
+    let timer;
+    async function showProgress() {
+        try {
+            const {processed, total} = await api("/api/collection/covers/progress", {signal: progress.signal});
+            if (progress.signal.aborted) return;
+            if (total) button.textContent = "Sprawdzono " + processed + " z " + total;
+            timer = setTimeout(showProgress, 1500);
+        } catch { /* The batch response will still report the final counts. */ }
+    }
+    timer = setTimeout(showProgress, 1000);
     try {
         const {saved, not_found, unsupported, unavailable, skipped} = await api("/api/collection/covers", {method: "POST", body: {}});
         const updated = !saved && !skipped ? true : await loadCollection();
@@ -166,6 +200,9 @@ $("fetch-covers").addEventListener("click", async () => {
     } catch (error) {
         notice("page-message", `Nie udało się pobrać okładek. ${error.message}`);
     } finally {
+        progress.abort();
+        clearTimeout(timer);
+        button.textContent = "Pobierz brakujące okładki";
         fetchingCovers = false;
         button.disabled = !collection.some(item => item.kind === "game" && !item.cover_path);
     }
@@ -208,6 +245,8 @@ function resetEditor() {
     selectedSources = [];
     $("lookup-results").replaceChildren();
     $("identifiers").replaceChildren();
+    $("existing-results").replaceChildren();
+    $("scan-existing").disabled = false;
     $("lookup-section").hidden = false;
     $("photo-section").hidden = false;
     $("existing-product").hidden = true;
@@ -236,9 +275,26 @@ function setFormFields(fields, values) {
 
 function syncWishlistLinks() {
     $("wishlist-links-field").hidden = form.elements.namedItem("status").value !== "wishlist";
+    const search = $("offer-search");
+    search.replaceChildren();
+    if ($("wishlist-links-field").hidden) return;
+    const {title, platform, edition, model_code, packaging_language} = readFields(productFields);
+    if (!title) return;
+    const language = packagingLanguage(packaging_language);
+    const query = [title, platform, edition, model_code, language === "Polski" ? "polska okładka" : language]
+        .filter(Boolean).join(" ");
+    for (const [site, base] of [["Allegro", "https://allegro.pl/listing?string="],
+        ["OLX", "https://www.olx.pl/oferty/q-"]]) {
+        const link = node("a", "", "Szukaj na " + site);
+        link.href = base + (site === "OLX" ? encodeURIComponent(query.replace(/\s+/g, "-")) + "/" : encodeURIComponent(query));
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        search.append(link);
+    }
 }
 
 form.elements.namedItem("status").addEventListener("change", syncWishlistLinks);
+$("product-fields").addEventListener("input", syncWishlistLinks);
 
 function showStep(number) {
     step = number;
@@ -301,6 +357,8 @@ async function openExisting(id) {
         setFormFields(itemFields, detail.item);
         form.elements.namedItem("wishlist_links").value = (detail.item.wishlist_links || []).join("\n");
         form.elements.namedItem("from_bundle").checked = Boolean(detail.item.from_bundle);
+        form.elements.namedItem("barcode_not_applicable").checked = Boolean(detail.item.barcode_not_applicable);
+        renderActiveGtin();
         form.elements.namedItem("manual_not_applicable").checked = Boolean(detail.item.manual_not_applicable);
         syncManual();
         form.elements.namedItem("purchase_price").value = detail.item.purchase_price_grosz === null ? "" : (detail.item.purchase_price_grosz / 100).toFixed(2);
@@ -481,6 +539,7 @@ function readItem() {
     const price = form.elements.namedItem("purchase_price").value;
     item.purchase_price_grosz = price === "" ? null : Math.round(Number(price) * 100);
     item.from_bundle = form.elements.namedItem("from_bundle").checked;
+    item.barcode_not_applicable = form.elements.namedItem("barcode_not_applicable").checked;
     item.manual_not_applicable = form.elements.namedItem("manual_not_applicable").checked;
     if (item.manual_not_applicable) item.has_manual = null;
     return item;
@@ -544,7 +603,9 @@ function selectLocal(product, request) {
     disablePhotoChoices();
     setFormFields(productFields, product);
     existingProductId = product.id;
-    $("confirm-gtin").checked = Boolean(product.identifier_verified);
+    // A verified model or disc code does not confirm the pending retail barcode.
+    $("confirm-gtin").checked = Boolean(request?.gtin && activeGtin && gtinKey(request.gtin) === gtinKey(activeGtin)
+        && product.identifier_verified && canBindBarcode());
     $("product-fields").disabled = true;
     $("existing-product").hidden = false;
     selectedSnapshot = releaseSignature();
@@ -593,7 +654,8 @@ function selectRemote(candidate, result, request) {
     if (candidate.disc_code || request.disc_code) {
         addIdentifier({type: "disc_serial", value: candidate.disc_code || request.disc_code, verified: candidate.status === "exact"});
     }
-    $("confirm-gtin").checked = Boolean(request.gtin && candidate.status === "exact" && result.outcome === "matched");
+    $("confirm-gtin").checked = Boolean(request.gtin && activeGtin && gtinKey(request.gtin) === gtinKey(activeGtin)
+        && candidate.status === "exact" && result.outcome === "matched" && canBindBarcode());
     renderSources();
     selectedSnapshot = releaseSignature();
     notice("form-message", "Uzupełniono formularz. Sprawdź dane przed zapisaniem.", true);
@@ -776,14 +838,21 @@ function applyPhotoDraft(draft) {
     else if (draft.product.model_code) lookup(false);
 }
 
+function canBindBarcode() {
+    return !form.elements.namedItem("from_bundle").checked && !form.elements.namedItem("barcode_not_applicable").checked;
+}
+
 function renderActiveGtin() {
     $("active-gtin").hidden = !activeGtin;
     $("active-gtin-value").textContent = activeGtin
         ? `${activeGtin === recognizedCode ? "Odczytano" : "Wpisano"} EAN/UPC ${activeGtin}` : "";
-    const fromBundle = form.elements.namedItem("from_bundle").checked;
-    $("confirm-gtin-label").hidden = fromBundle;
+    $("edit-barcode").hidden = editingId === null || !canBindBarcode();
+    $("confirm-gtin-label").hidden = !canBindBarcode();
     $("draft-preview-label").hidden = !barcodePreview;
-    if (fromBundle) $("confirm-gtin").checked = false;
+    if (!canBindBarcode()) {
+        $("confirm-gtin").checked = false;
+        $("existing-results").replaceChildren();
+    }
 }
 
 function trackGtin(code, scanned = false) {
@@ -1101,11 +1170,65 @@ function resumeDraft(draft) {
     lookup(false);
 }
 
+function selectScannedIdentifier(code) {
+    if (editingId === null || saving || !canBindBarcode()) return;
+    const results = $("existing-results");
+    const rows = [...$("identifiers").children];
+    const existing = rows.find(row => isGtin(row.querySelector("select").value)
+        && gtinKey(row.querySelector("input").value.trim()) === gtinKey(code));
+    if (existing) {
+        existing.querySelector('input[type="checkbox"]').checked = true;
+    } else {
+        if (rows.length >= 30) {
+            results.textContent = "Osiągnięto limit 30 identyfikatorów.";
+            return;
+        }
+        addIdentifier({type: "gtin", value: code, verified: true});
+    }
+    results.textContent = "Wybrano " + code + ". Zapisz zmiany, aby przypisać kod do wydania.";
+}
+
+async function scanExisting(file) {
+    if (!file || editingId === null || saving || !canBindBarcode()) return;
+    const results = $("existing-results");
+    if (file.size > MAX_PHOTO_BYTES) {
+        results.textContent = "Zdjęcie może mieć maksymalnie 12 MB.";
+        return;
+    }
+    const epoch = editorEpoch;
+    const body = new FormData();
+    body.append("images", file);
+    $("scan-existing").disabled = true;
+    results.textContent = "Odczytywanie EAN/UPC…";
+    try {
+        const {codes} = await api("/api/scan-barcodes", {method: "POST", body});
+        if (epoch !== editorEpoch || !canBindBarcode()) return;
+        results.replaceChildren(node("p", "hint", codes.length
+            ? "Porównaj cyfry z opakowaniem i wybierz właściwy kod."
+            : "Nie odczytano kodu. Spróbuj ponownie lub wybierz „+ Dodaj kod”."));
+        for (const code of codes) {
+            const choice = lookupAction("Przypisz " + code.value, () => selectScannedIdentifier(code.value));
+            if (code.preview) {
+                const image = node("img", "draft-preview");
+                image.src = "data:image/jpeg;base64," + code.preview;
+                image.alt = "Wycinek kodu";
+                choice.prepend(image);
+            }
+            if (code.conflict) choice.append(" · rozbieżne odczyty");
+            results.append(choice);
+        }
+    } catch (error) {
+        if (epoch === editorEpoch) results.textContent = error.message;
+    } finally {
+        if (epoch === editorEpoch) $("scan-existing").disabled = false;
+    }
+}
+
 function renderItemArt(detail) {
     const image = thumbnail({...detail.product, image_url: detail.image_url});
     $("item-art-preview").replaceChildren(image);
     $("remove-own-photo").hidden = !detail.has_photo;
-    $("find-cover").hidden = detail.product.kind !== "game" || !detail.igdb_available;
+    $("find-cover").hidden = detail.product.kind !== "game";
 }
 
 async function updateOwnPhoto(file) {
@@ -1131,19 +1254,33 @@ async function findCover() {
     $("cover-results").replaceChildren(node("p", "hint", "Szukanie okładki…"));
     $("find-cover").disabled = true;
     try {
-        const result = await api("/api/lookup", {method: "POST", body: {name: product.title, platform: product.platform || "", online: true}});
+        const requests = [api("/api/collection/" + editingId + "/cover", {method: "POST", body: {}})];
+        if (originalDetail.igdb_available) {
+            requests.push(api("/api/lookup", {method: "POST", body: {name: product.title, platform: product.platform || "", online: true}}));
+        }
+        const [catalog, online] = await Promise.allSettled(requests);
         if (epoch !== editorEpoch) return;
-        const covers = result.candidates.filter(candidate => candidate.cover_path);
+        const covers = [];
+        if (catalog.value?.cover_path) covers.push({...product, cover_path: catalog.value.cover_path});
+        for (const candidate of online?.value?.candidates || []) {
+            if (candidate.cover_path && !covers.some(c => c.cover_path === candidate.cover_path)) covers.push(candidate);
+        }
         $("cover-results").replaceChildren(...covers.map(candidate => {
-            const button = lookupAction([candidate.title, candidate.platform, candidate.edition].filter(Boolean).join(" · "), () => {
+            const host = new URL(candidate.cover_path, location.origin).hostname;
+            const button = lookupAction([candidate.title, candidate.platform, candidate.edition, host].filter(Boolean).join(" · "), () => {
                 setFormFields(["cover_path", "igdb_id"], candidate);
-                $("item-art-preview").replaceChildren(thumbnail(candidate));
-                notice("form-message", "Wybrano okładkę. Zapisz zmiany, aby zastosować ją do wydania.", true);
+                $("item-art-preview").replaceChildren(thumbnail({...candidate, image_url: candidate.cover_path}));
+                notice("form-message", "Zapisz zmiany, aby ustawić okładkę wydania. Własne zdjęcia mają pierwszeństwo.", true);
             });
-            button.prepend(thumbnail(candidate));
+            button.className = "candidate";
+            button.prepend(thumbnail({...candidate, image_url: candidate.cover_path}));
             return button;
         }));
-        if (!covers.length) $("cover-results").append(node("p", "hint", lookupMessage("name", product.title, result) || "Brak okładek dla tego wydania."));
+        if (!covers.length) {
+            const states = {unavailable: "Katalog okładek jest niedostępny.", unsupported: "Brak obsługi tej platformy w katalogu."};
+            const reason = catalog.reason?.message || states[catalog.value?.state] || "Brak okładki dla tego wydania.";
+            $("cover-results").append(node("p", "hint", reason));
+        }
     } catch (error) {
         if (epoch === editorEpoch) $("cover-results").replaceChildren(node("p", "hint", error.message));
     } finally {
@@ -1164,11 +1301,11 @@ form.addEventListener("submit", async event => {
         const item = readItem();
         if (existingProductId !== null) {
             payload = {item, product_id: existingProductId};
-            if (activeGtin && $("confirm-gtin").checked && !item.from_bundle) payload.confirmed_gtin = activeGtin;
+            if (activeGtin && $("confirm-gtin").checked && canBindBarcode()) payload.confirmed_gtin = activeGtin;
         } else {
             const product = readFields(productFields);
             const identifiers = readIdentifiers();
-            if (editingId === null && activeGtin && $("confirm-gtin").checked && !item.from_bundle) {
+            if (editingId === null && activeGtin && $("confirm-gtin").checked && canBindBarcode()) {
                 const existing = identifiers.find(identifier => isGtin(identifier.type) && gtinKey(identifier.value) === gtinKey(activeGtin));
                 if (existing) existing.verified = true;
                 else identifiers.push({type: "gtin", value: activeGtin, verified: true});
@@ -1272,8 +1409,9 @@ $("save-draft").addEventListener("click", async () => {
     finally { setSaving(false); }
 });
 form.elements.namedItem("from_bundle").addEventListener("change", renderActiveGtin);
+form.elements.namedItem("barcode_not_applicable").addEventListener("change", renderActiveGtin);
 form.elements.namedItem("manual_not_applicable").addEventListener("change", syncManual);
-for (const name of ["title", "kind", "platform", "edition", "region"]) {
+for (const name of ["title", "kind", "platform", "edition", "region", "packaging_language", "model_code"]) {
     form.elements.namedItem(name).addEventListener("input", () => { $("confirm-gtin").checked = false; });
 }
 $("own-item").addEventListener("click", () => {
@@ -1289,6 +1427,11 @@ $("own-photo-input").addEventListener("change", event => {
 });
 $("remove-own-photo").addEventListener("click", () => updateOwnPhoto());
 $("find-cover").addEventListener("click", findCover);
+$("scan-existing").addEventListener("click", () => $("existing-photo").click());
+$("existing-photo").addEventListener("change", event => {
+    scanExisting(event.target.files[0]);
+    event.target.value = "";
+});
 $("add-item").addEventListener("click", () => {
     openNew();
     showStep(2);

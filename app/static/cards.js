@@ -30,7 +30,10 @@ function thumbnail(product) {
         image.decoding = "async";
         image.referrerPolicy = "no-referrer";
         image.addEventListener("load", () => { frame.classList.add("thumbnail-loaded"); }, {once: true});
-        image.addEventListener("error", () => image.remove(), {once: true});
+        image.addEventListener("error", () => {
+            frame.classList.add("thumbnail-error");
+            image.remove();
+        }, {once: true});
         image.src = product.image_url;
         if (product.image_kind === "reference") frame.title = "Zdjęcie poglądowe sprzętu";
         frame.append(image);
@@ -53,17 +56,41 @@ function collectionCard(item, metadata, onEdit) {
     return {card, info};
 }
 
-function updatePlatforms(items) {
+function packagingLanguage(value) {
+    const text = value?.trim() || "";
+    return /^(pl|polski|polska|polish)$/i.test(text) ? "Polski" : text;
+}
+
+function matchesPackaging(item) {
+    const filter = $("filter-language");
+    const language = packagingLanguage(item.packaging_language);
+    return filter.hidden || !filter.value || filter.value === (language ? "lang:" + language : "unknown");
+}
+
+function matchesOffers(count) {
+    const filter = $("filter-offers");
+    return filter.hidden || !filter.value || (filter.value === "linked") === (count > 0);
+}
+
+function updateFilters(items) {
     const platform = $("filter-platform");
     const previous = platform.value;
     const platforms = [...new Set(items.map(item => item.platform).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pl"));
     platform.replaceChildren(new Option("Platforma", ""), ...platforms.map(value => new Option(value, value)));
     if (platforms.includes(previous)) platform.value = previous;
+    const language = $("filter-language");
+    const selected = language.value;
+    const languages = new Set(items.map(item => packagingLanguage(item.packaging_language)).filter(Boolean));
+    language.replaceChildren(new Option("Język opakowania", ""), new Option("Nieustalony", "unknown"),
+        ...[...languages].sort((a, b) => a.localeCompare(b, "pl")).map(text => new Option(text, "lang:" + text)));
+    if (selected === "unknown" || languages.has(selected.slice(5))) language.value = selected;
 }
 
 function bindFilters(render) {
     $("filter-query").addEventListener("input", render);
     $("filter-platform").addEventListener("change", render);
+    $("filter-language").addEventListener("change", render);
+    $("filter-offers").addEventListener("change", render);
     for (const button of document.querySelectorAll("[data-kind]")) {
         button.addEventListener("click", () => {
             for (const option of document.querySelectorAll("[data-kind]")) {

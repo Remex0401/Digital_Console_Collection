@@ -6,7 +6,6 @@ import httpx
 from app.identifiers import code_in_text, normalize_gtin
 from app.lookup import LookupInput, resolve, validate_candidates
 
-
 SOURCE = {
     "title": "Need for Speed: ProStreet PS2",
     "content": "PlayStation 2 game. EAN 5035224064908.",
@@ -41,7 +40,9 @@ class IdentifierTests(unittest.TestCase):
 
     def test_hardware_prefers_model(self):
         request = LookupInput(name="PlayStation 5", brand="Sony", model_code="cfi-1016a")
-        self.assertEqual(request.search_queries(), ['Sony PlayStation 5 "CFI-1016A"', '"CFI-1016A"', 'Sony PlayStation 5'])
+        self.assertEqual(
+            request.search_queries(), ['Sony PlayStation 5 "CFI-1016A"', '"CFI-1016A"', "Sony PlayStation 5"]
+        )
 
 
 class ResolverTests(unittest.TestCase):
@@ -67,26 +68,57 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(result["sources"][0]["url"], SOURCE["url"])
 
     def test_model_match(self):
-        source = {"title": "Sony PlayStation 5", "content": "PS5, MODEL CFI-1016A", "url": "https://example.test/ps5"}
-        candidate = {"title": "Sony PlayStation 5", "kind": "console", "platform": "PlayStation 5", "source_ids": [1]}
-        result = self.run_lookup(LookupInput(model_code="CFI-1016A"), lambda r: httpx.Response(200, json={"results": [source]}) if r.url.path == "/search" else model_response(candidate))
+        source = {
+            "title": "Sony PlayStation 5",
+            "content": "PS5, MODEL CFI-1016A",
+            "url": "https://example.test/ps5",
+        }
+        candidate = {
+            "title": "Sony PlayStation 5",
+            "kind": "console",
+            "platform": "PlayStation 5",
+            "source_ids": [1],
+        }
+        result = self.run_lookup(
+            LookupInput(model_code="CFI-1016A"),
+            lambda r: (
+                httpx.Response(200, json={"results": [source]})
+                if r.url.path == "/search"
+                else model_response(candidate)
+            ),
+        )
         self.assertEqual(result["status"], "exact")
         self.assertEqual(result["candidates"][0]["model_code"], "CFI-1016A")
 
     def test_name_is_not_exact_edition(self):
-        result = self.run_lookup(LookupInput(name="Need for Speed: ProStreet", platform="PS2"), lambda r: httpx.Response(200, json={"results": [SOURCE]}) if r.url.path == "/search" else model_response(NFS))
+        result = self.run_lookup(
+            LookupInput(name="Need for Speed: ProStreet", platform="PS2"),
+            lambda r: (
+                httpx.Response(200, json={"results": [SOURCE]}) if r.url.path == "/search" else model_response(NFS)
+            ),
+        )
         self.assertEqual(result["status"], "probable")
 
     def test_fabricated_platform_or_source_is_rejected(self):
         for candidate in (dict(NFS, platform="PS3"), dict(NFS, source_ids=[999]), dict(NFS, title="Uncharted")):
             with self.subTest(candidate=candidate):
                 sources = [{"id": 1, "title": SOURCE["title"], "snippet": SOURCE["content"], "url": SOURCE["url"]}]
-                self.assertEqual(validate_candidates({"candidates": [candidate]}, LookupInput(gtin="5035224064908"), sources), [])
+                self.assertEqual(
+                    validate_candidates({"candidates": [candidate]}, LookupInput(gtin="5035224064908"), sources),
+                    [],
+                )
 
     def test_model_is_not_inferred_without_identifier_evidence(self):
         source = {"title": "PlayStation 4", "content": "PS4 console", "url": "https://example.test/ps4"}
         candidate = {"title": "PlayStation 4", "kind": "console", "platform": "PS4", "source_ids": [1]}
-        result = self.run_lookup(LookupInput(model_code="CUH-2016B"), lambda r: httpx.Response(200, json={"results": [source]}) if r.url.path == "/search" else model_response(candidate))
+        result = self.run_lookup(
+            LookupInput(model_code="CUH-2016B"),
+            lambda r: (
+                httpx.Response(200, json={"results": [source]})
+                if r.url.path == "/search"
+                else model_response(candidate)
+            ),
+        )
         self.assertEqual(result["status"], "probable")
         self.assertIsNone(result["candidates"][0]["model_code"])
 
@@ -111,9 +143,18 @@ class ResolverTests(unittest.TestCase):
         self.assertIn("Ollama", result["warnings"][0])
 
     def test_conflicting_exact_candidates_are_not_certified(self):
-        other = dict(SOURCE, title="Other game PS3", content="PS3 game EAN 5035224064908", url="https://example.test/other")
+        other = dict(
+            SOURCE, title="Other game PS3", content="PS3 game EAN 5035224064908", url="https://example.test/other"
+        )
         alternate = {"title": "Other game", "platform": "PS3", "kind": "game", "source_ids": [2]}
-        result = self.run_lookup(LookupInput(gtin="5035224064908"), lambda r: httpx.Response(200, json={"results": [SOURCE, other]}) if r.url.path == "/search" else model_response(NFS, alternate))
+        result = self.run_lookup(
+            LookupInput(gtin="5035224064908"),
+            lambda r: (
+                httpx.Response(200, json={"results": [SOURCE, other]})
+                if r.url.path == "/search"
+                else model_response(NFS, alternate)
+            ),
+        )
         self.assertEqual(result["status"], "unrecognized")
         self.assertTrue(all(c["status"] == "probable" for c in result["candidates"]))
 
@@ -135,10 +176,16 @@ class ResolverTests(unittest.TestCase):
 
     def test_barcode_directory_does_not_stop_search_for_alternate_gtin(self):
         queries = []
-        directory = {"title": "UPC Lookup", "content": "45496900069 045496900069 045496900076",
-                     "url": "https://example.test/lookup"}
-        product = {"title": "Wii Play Nintendo Wii", "content": "UPC/EAN 045496900069 / 0045496900069",
-                   "url": "https://example.test/wii"}
+        directory = {
+            "title": "UPC Lookup",
+            "content": "45496900069 045496900069 045496900076",
+            "url": "https://example.test/lookup",
+        }
+        product = {
+            "title": "Wii Play Nintendo Wii",
+            "content": "UPC/EAN 045496900069 / 0045496900069",
+            "url": "https://example.test/wii",
+        }
 
         def handler(request):
             if request.url.path == "/search":

@@ -4,14 +4,13 @@ import re
 import time
 from collections import OrderedDict
 from datetime import date
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from threading import Lock
 
 import httpx
 
 from .identifiers import normalize_gtin
 from .lookup import canonical_platform, normalized, title_key
-
 
 API = "https://www.pricecharting.com/api"
 NBP_USD = "https://api.nbp.pl/api/exchangerates/rates/a/usd/"
@@ -59,7 +58,9 @@ class PriceCharting:
                     message = str(data.get("error-message", "")).casefold()
                     if "token" in message or "subscription" in message:
                         raise PriceChartingError("PriceCharting odrzuciło dostęp. Sprawdź token i abonament.")
-                    if response.status_code == 404 or re.search(r"(not found|no match|could not find|couldn't find|unable to find)", message):
+                    if response.status_code == 404 or re.search(
+                        r"(not found|no match|could not find|couldn't find|unable to find)", message
+                    ):
                         return None
                 if response.is_success and data.get("status") == "success":
                     return data
@@ -104,8 +105,13 @@ def candidate(row, platform):
     upc = row.get("upc")
     if not isinstance(upc, str) or not re.fullmatch(r"[0-9]{8}|[0-9]{12,14}", upc):
         upc = None
-    return {"id": product_id, "title": title, "platform": console, "upc": upc,
-            "url": f"https://www.pricecharting.com/game/{product_id}"}
+    return {
+        "id": product_id,
+        "title": title,
+        "platform": console,
+        "upc": upc,
+        "url": f"https://www.pricecharting.com/game/{product_id}",
+    }
 
 
 def usd_rate(client):
@@ -123,8 +129,11 @@ def usd_rate(client):
 
 def quote(client, product, row, matched_by):
     price_values = {key: row.get(key) for key in PRICE_KEYS}
-    prices = {key: {"usd_cents": value, "pln_grosz": None} for key, value in price_values.items()
-              if type(value) is int and value > 0}
+    prices = {
+        key: {"usd_cents": value, "pln_grosz": None}
+        for key, value in price_values.items()
+        if type(value) is int and value > 0
+    }
     rate, rate_date = usd_rate(client) if prices else (None, None)
     if rate is not None:
         for price in prices.values():
@@ -146,14 +155,25 @@ def valuation(provider, client, detail, product_id):
     if code:
         row = provider.get(client, "product", upc=code)
         product = candidate(row, platform)
-        if (product and title_key(product["title"]) == title_key(release["title"])
-                and (not product["upc"] or normalize_gtin(code) == product["upc"].zfill(14))):
+        if (
+            product
+            and title_key(product["title"]) == title_key(release["title"])
+            and (not product["upc"] or normalize_gtin(code) == product["upc"].zfill(14))
+        ):
             return quote(client, product, row, "gtin")
 
     # Only public release attributes go to the provider. Copy details stay in GameVault.
-    search_platform = {"PS1": "PlayStation", "PS2": "PlayStation 2", "PS3": "PlayStation 3",
-                       "PS4": "PlayStation 4", "PS5": "PlayStation 5", "PS Vita": "PlayStation Vita"}
-    query = " ".join(filter(None, (release["title"], release["model_code"], search_platform.get(platform, platform))))
+    search_platform = {
+        "PS1": "PlayStation",
+        "PS2": "PlayStation 2",
+        "PS3": "PlayStation 3",
+        "PS4": "PlayStation 4",
+        "PS5": "PlayStation 5",
+        "PS Vita": "PlayStation Vita",
+    }
+    query = " ".join(
+        filter(None, (release["title"], release["model_code"], search_platform.get(platform, platform)))
+    )
     data = provider.get(client, "products", q=query)
     rows = data.get("products") if data is not None else []
     if not isinstance(rows, list):

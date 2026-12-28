@@ -23,20 +23,29 @@ def evaluate(result: dict, expected: dict) -> dict:
     if not candidates or result.get("outcome") == "unresolved":
         return {"outcome": "unresolved", "model_confirmed": None}
     candidate = max(candidates, key=lambda c: c["status"] == "exact")
-    correct = (candidate["kind"] == expected["kind"] and candidate["platform"] == expected["platform"]
-               and any(phrase_in_text(title, candidate["title"]) for title in expected["titles"]))
+    correct = (
+        candidate["kind"] == expected["kind"]
+        and candidate["platform"] == expected["platform"]
+        and any(phrase_in_text(title, candidate["title"]) for title in expected["titles"])
+    )
     return {
         "outcome": "correct" if correct else "incorrect",
-        "model_confirmed": (correct and candidate.get("model_code") == expected["model_code"]) if "model_code" in expected else None,
+        "model_confirmed": (correct and candidate.get("model_code") == expected["model_code"])
+        if "model_code" in expected
+        else None,
         "region_matches": candidate.get("region") == expected["region"] if "region" in expected else None,
-        "disc_code_matches": candidate.get("disc_code") == expected["disc_code"] if "disc_code" in expected else None,
+        "disc_code_matches": candidate.get("disc_code") == expected["disc_code"]
+        if "disc_code" in expected
+        else None,
         "candidate": candidate,
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pomiar skuteczności resolvera na danych referencyjnych.")
-    parser.add_argument("--cases", type=Path, default=Path(__file__).resolve().parents[1] / "tests" / "reference_cases.json")
+    parser.add_argument(
+        "--cases", type=Path, default=Path(__file__).resolve().parents[1] / "tests" / "reference_cases.json"
+    )
     parser.add_argument("--gamevault-url", help="Adres aplikacji, której trasę /api/lookup ma mierzyć test.")
     parser.add_argument("--online", action="store_true", help="Włącz źródła online w próbie /api/lookup.")
     service_arguments(parser)
@@ -50,15 +59,28 @@ def main() -> None:
             if args.gamevault_url:
                 start = time.monotonic()
                 try:
-                    response = client.post(args.gamevault_url.rstrip("/") + "/api/lookup",
-                                           json={**case["request"], "online": args.online})
+                    response = client.post(
+                        args.gamevault_url.rstrip("/") + "/api/lookup",
+                        json={**case["request"], "online": args.online},
+                    )
                     result = response.raise_for_status().json()
                 except (httpx.HTTPError, ValueError) as error:
                     result = {"outcome": "unavailable", "warnings": [type(error).__name__], "sources": []}
                 result["elapsed_s"] = round(time.monotonic() - start, 3)
             else:
-                result = resolve(LookupInput(**case["request"]), client, args.searxng_url, args.ollama_url, args.ollama_model)
-            trials.append({"request": case["request"], "expected": case["expected"], **evaluate(result, case["expected"]), "elapsed_s": result["elapsed_s"], "warnings": result["warnings"], "sources": result["sources"]})
+                result = resolve(
+                    LookupInput(**case["request"]), client, args.searxng_url, args.ollama_url, args.ollama_model
+                )
+            trials.append(
+                {
+                    "request": case["request"],
+                    "expected": case["expected"],
+                    **evaluate(result, case["expected"]),
+                    "elapsed_s": result["elapsed_s"],
+                    "warnings": result["warnings"],
+                    "sources": result["sources"],
+                }
+            )
     counts = Counter(trial["outcome"] for trial in trials)
     durations = sorted(trial["elapsed_s"] for trial in trials if trial["outcome"] != "unavailable")
     model_trials = [trial for trial in trials if "model_code" in trial["expected"]]

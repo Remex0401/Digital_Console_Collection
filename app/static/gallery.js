@@ -9,13 +9,14 @@ async function loadGallery() {
         $("collection-heading").textContent = "Lista życzeń";
         $("filter-query").setAttribute("aria-label", "Szukaj na liście życzeń");
         $("copy-wishlist").hidden = false;
+        $("filter-language").hidden = $("filter-offers").hidden = false;
     }
     try {
         const path = wishlist ? "/api/gallery?status=wishlist" : "/api/gallery";
         const response = await fetch(path, {credentials: "omit", cache: "no-store"});
         if (!response.ok) throw new Error("Nie udało się pobrać kolekcji.");
         const items = await response.json();
-        updatePlatforms(items);
+        updateFilters(items);
 
         function render() {
             const query = $("filter-query").value.trim().toLocaleLowerCase("pl");
@@ -24,6 +25,7 @@ async function loadGallery() {
             const matches = items.filter(item =>
                 (!kind || item.kind === kind) &&
                 (!platform || item.platform === platform) &&
+                matchesPackaging(item) && matchesOffers(item.wishlist_links?.length || 0) &&
                 [item.title, item.platform].some(value => value?.toLocaleLowerCase("pl").includes(query))
             );
             $("collection").replaceChildren(...matches.map(item => {

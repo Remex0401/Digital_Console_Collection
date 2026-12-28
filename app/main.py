@@ -9,8 +9,9 @@ import os
 import sqlite3
 import tempfile
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from threading import BoundedSemaphore
 from typing import Annotated
 
 import httpx
@@ -20,18 +21,28 @@ from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
 from .artwork import GAMETDB_IMAGE_HOST, IGDB_IMAGE_HOST, LIBRETRO_IMAGE_HOST, product_artwork
+from .catalog import barcode_reference, catalog_lookup, disc_references, model_reference
 from .covers import find_covers
 from .db import CatalogConflict, Database
-from .catalog import barcode_reference, catalog_lookup, disc_references, model_reference
 from .lookup import LookupInput, title_key
 from .ollama import ModelOutputError
 from .pricecharting import PriceCharting, PriceChartingError, valuation
 from .schemas import BindGtin, CreateItem, DraftInput, EditItem, Kind, LookupBody, Status, ValuationBody
-from .vision import MAX_IMAGE_BYTES, MAX_IMAGES, MAX_UPLOAD_BYTES, ImageInputError, jpeg_preview, open_photo, read_vision, scan_barcodes, validate_vision
-
+from .vision import (
+    MAX_IMAGE_BYTES,
+    MAX_IMAGES,
+    MAX_UPLOAD_BYTES,
+    ImageInputError,
+    jpeg_preview,
+    open_photo,
+    read_vision,
+    scan_barcodes,
+    validate_vision,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 PUBLIC_PHOTO_EDGE = 480
+MAX_JSON_BYTES = 1024 * 1024
 
 
 def csv_cell(value):
@@ -52,28 +63,43 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     # Keep the application fully offline; Swagger UI would otherwise load an external CDN.
     app = FastAPI(title="GameVault", lifespan=lifespan, docs_url=None, redoc_url=None)
+    cover_slots = BoundedSemaphore(1)
+    vision_slots = BoundedSemaphore(1)
+    app.state.cover_progress = None
+
+    @contextmanager
+    def limited_job(slots):
+        if not slots.acquire(blocking=False):
+            raise HTTPException(429, "Zadanie jest już w toku. Spróbuj ponownie za chwilę.")
+        try:
+            yield
+        finally:
+            slots.release()
 
     @app.middleware("http")
     async def privacy_headers(request: Request, call_next):
-        # JSON-only mutations, except the dedicated bounded multipart photo upload.
-        if request.method in ("POST", "PATCH", "PUT") and request.url.path.startswith("/api/"):
-            content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
-            if request.method == "POST" and (request.url.path in ("/api/identify-image", "/api/scan-barcodes")
-                    or request.url.path.startswith("/api/collection/") and request.url.path.endswith("/photo")):
-                if content_type != "multipart/form-data":
-                    return Response(status_code=415)
-                try:
-                    content_length = int(request.headers.get("content-length", ""))
-                except ValueError:
-                    return Response(status_code=411)
-                if not 0 < content_length <= MAX_UPLOAD_BYTES:
-                    return Response(status_code=413)
-            elif content_type != "application/json":
-                return Response(status_code=415)
-        # No cross-origin writes, including DELETE. Same-origin browser requests and CLI clients work.
-        if request.method in ("POST", "PATCH", "PUT", "DELETE") and request.url.path.startswith("/api/"):
+        path = request.url.path
+        if request.method in ("POST", "PATCH", "PUT", "DELETE") and path.startswith("/api/"):
             if request.headers.get("sec-fetch-site") not in (None, "same-origin", "none"):
                 return Response(status_code=403)
+        if request.method in ("POST", "PATCH", "PUT") and path.startswith("/api/"):
+            upload = request.method == "POST" and (
+                path in ("/api/identify-image", "/api/scan-barcodes")
+                or (path.startswith("/api/collection/") and path.endswith("/photo"))
+            )
+            content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if content_type != ("multipart/form-data" if upload else "application/json"):
+                return Response(status_code=415)
+            # Unlike JSON, a multipart form can be submitted by a foreign page without
+            # preflight. Require a custom header even when Fetch Metadata is missing.
+            if upload and request.headers.get("x-gamevault-upload") != "1":
+                return Response(status_code=403)
+            try:
+                content_length = int(request.headers.get("content-length", ""))
+            except ValueError:
+                return Response(status_code=411)
+            if not 0 < content_length <= (MAX_UPLOAD_BYTES if upload else MAX_JSON_BYTES):
+                return Response(status_code=413)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
@@ -99,7 +125,9 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         item["product"] = product_artwork(item["product"])
         item["valuation_available"] = bool(app.state.pricecharting.token)
         item["igdb_available"] = bool(os.getenv("IGDB_CLIENT_ID") and os.getenv("IGDB_ACCESS_TOKEN"))
-        item["image_url"] = f"/api/collection/{item_id}/photo" if item["has_photo"] else item["product"]["image_url"]
+        item["image_url"] = (
+            f"/api/collection/{item_id}/photo" if item["has_photo"] else item["product"]["image_url"]
+        )
         return item
 
     @app.get("/")
@@ -142,24 +170,55 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/api/collection")
-    def collection(query: Annotated[str, Query(max_length=200)] = "", platform: Annotated[str, Query(max_length=160)] = "",
-                   kind: Kind | None = None, status: Status | None = None):
-        return [dict(item, image_url=f"/api/collection/{item['id']}/photo", image_kind="own")
-                if item["has_photo"] else product_artwork(item)
-                for item in database().list_items(query=query, platform=platform, kind=kind or "", status=status or "")]
+    def collection(
+        query: Annotated[str, Query(max_length=200)] = "",
+        platform: Annotated[str, Query(max_length=160)] = "",
+        kind: Kind | None = None,
+        status: Status | None = None,
+    ):
+        return [
+            dict(item, image_url=f"/api/collection/{item['id']}/photo", image_kind="own")
+            if item["has_photo"]
+            else product_artwork(item)
+            for item in database().list_items(query=query, platform=platform, kind=kind or "", status=status or "")
+        ]
 
     @app.post("/api/collection/covers")
     def fill_covers():
+        with limited_job(cover_slots):
+            try:
+                return fill_missing_covers()
+            finally:
+                app.state.cover_progress = None
+
+    @app.get("/api/collection/covers/progress")
+    def cover_progress():
+        return app.state.cover_progress or {"processed": 0, "total": 0}
+
+    def fill_missing_covers():
         db = database()
         games = {item["product_id"]: item for item in db.list_items(kind="game") if not item["cover_path"]}
         summary = {"saved": 0, "not_found": 0, "unsupported": 0, "unavailable": 0, "skipped": 0}
         if games:
+            app.state.cover_progress = {"processed": 0, "total": len(games)}
             with httpx.Client(timeout=5) as client:
                 for game, url, state in find_covers(client, games.values()):
                     if url:
                         state = "saved" if db.fill_missing_cover(game, url) else "skipped"
                     summary[state] += 1
+                    app.state.cover_progress = {"processed": sum(summary.values()), "total": len(games)}
         return summary
+
+    @app.post("/api/collection/{item_id}/cover")
+    def suggest_cover(item_id: int):
+        """Preview an alternative without changing the saved release or its photos."""
+        detail = item_or_404(item_id)
+        if detail["product"]["kind"] != "game":
+            raise HTTPException(422, "Wyszukiwanie okładek dotyczy gier.")
+        game = dict(detail["product"], identifiers=detail["identifiers"])
+        with limited_job(cover_slots), httpx.Client(timeout=5) as client:
+            _, url, state = next(find_covers(client, [game]))
+        return {"cover_path": url, "state": state}
 
     @app.get("/api/collection/{item_id}")
     def get_item(item_id: int):
@@ -199,7 +258,11 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.post("/api/drafts", status_code=201)
     def save_draft(body: DraftInput):
         try:
-            jpeg = jpeg_preview(open_photo(base64.b64decode(body.preview, validate=True)), 480) if body.preview else None
+            jpeg = (
+                jpeg_preview(open_photo(base64.b64decode(body.preview, validate=True)), 480)
+                if body.preview
+                else None
+            )
         except (binascii.Error, ImageInputError) as error:
             raise HTTPException(422, "Wycinek kodu nie jest poprawnym obrazem.") from error
         return database().save_draft(body.gtin, body.title, body.platform, jpeg)
@@ -273,7 +336,9 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 item_id,
                 item=body.item.model_dump(mode="json", exclude_unset=True) if body.item else None,
                 product=body.product.model_dump(mode="json", exclude_unset=True) if body.product else None,
-                identifiers=[identifier.model_dump(mode="json") for identifier in body.identifiers] if body.identifiers is not None else None,
+                identifiers=[identifier.model_dump(mode="json") for identifier in body.identifiers]
+                if body.identifiers is not None
+                else None,
             )
         except CatalogConflict as error:
             raise HTTPException(409, str(error)) from error
@@ -305,17 +370,41 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         exact = [product for product in known if not request.platform or product["platform"] == request.platform]
         probable = db.find_products(request.name, request.platform) if request.name else []
         exact_ids = {product["id"] for product in exact}
-        local = [dict(product_artwork(product), status="exact" if product["id"] in exact_ids else "probable")
-                 for product in exact + [p for p in probable if p["id"] not in exact_ids]]
+        local = [
+            dict(product_artwork(product), status="exact" if product["id"] in exact_ids else "probable")
+            for product in exact + [p for p in probable if p["id"] not in exact_ids]
+        ]
         verified = len(exact) == 1 and exact[0]["identifier_verified"]
-        outcome = ("conflict" if len(exact) > 1 or (known and not exact) else
-                   "matched" if verified else "unresolved" if local else "not_found")
+        outcome = (
+            "conflict"
+            if len(exact) > 1 or (known and not exact)
+            else "matched"
+            if verified
+            else "unresolved"
+            if local
+            else "not_found"
+        )
         status = "exact" if exact else "probable" if local else "unrecognized"
-        output = {"local_candidates": local, "candidates": [], "sources": [], "warnings": [],
-                  "status": status, "outcome": outcome, "scope": "local", "elapsed_s": 0.0,
-                  "checks": [{"source": "GameVault", "kind": "local", "state": outcome}],
-                  "assignments": [{"id": product["id"], "title": product["title"], "platform": product["platform"],
-                                   "owned_count": product["owned_count"]} for product in known]}
+        output = {
+            "local_candidates": local,
+            "candidates": [],
+            "sources": [],
+            "warnings": [],
+            "status": status,
+            "outcome": outcome,
+            "scope": "local",
+            "elapsed_s": 0.0,
+            "checks": [{"source": "GameVault", "kind": "local", "state": outcome}],
+            "assignments": [
+                {
+                    "id": product["id"],
+                    "title": product["title"],
+                    "platform": product["platform"],
+                    "owned_count": product["owned_count"],
+                }
+                for product in known
+            ],
+        }
         if known and not exact:
             output["warnings"].append("Kod występuje w katalogu dla innej platformy.")
         if verified and len(known) == 1:
@@ -326,24 +415,39 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         if request.disc_code:
             releases = disc_references(request.disc_code)
             if len(releases) > 1:
-                options = [product_artwork(candidate) for candidate, source in releases
-                           if not request.platform or candidate["platform"] == request.platform]
-                output.update(candidates=options, sources=[source for candidate, source in releases],
-                              outcome="conflict", status="probable" if options else status)
+                options = [
+                    product_artwork(candidate)
+                    for candidate, source in releases
+                    if not request.platform or candidate["platform"] == request.platform
+                ]
+                output.update(
+                    candidates=options,
+                    sources=[source for candidate, source in releases],
+                    outcome="conflict",
+                    status="probable" if options else status,
+                )
                 return output
             reference = releases[0] if releases else None
         if reference:
             candidate, source = reference
             conflict = request.platform and candidate["platform"] != request.platform
-            same = (len(known) == 1 and len(exact) == 1
-                    and title_key(exact[0]["title"]) == title_key(candidate["title"])
-                    and all(not exact[0].get(field) or not candidate.get(field) or exact[0][field] == candidate[field]
-                            for field in ("platform", "region", "edition", "model_code")))
+            same = (
+                len(known) == 1
+                and len(exact) == 1
+                and title_key(exact[0]["title"]) == title_key(candidate["title"])
+                and all(
+                    not exact[0].get(field) or not candidate.get(field) or exact[0][field] == candidate[field]
+                    for field in ("platform", "region", "edition", "model_code")
+                )
+            )
             if same and not conflict:
                 local[0]["reference_title"] = source["title"]
-            output.update(candidates=[] if conflict or same else [product_artwork(candidate)], sources=[source],
-                          status=status if conflict else "exact",
-                          outcome="conflict" if conflict or (known and not same) else "unresolved" if same else "matched")
+            output.update(
+                candidates=[] if conflict or same else [product_artwork(candidate)],
+                sources=[source],
+                status=status if conflict else "exact",
+                outcome="conflict" if conflict or (known and not same) else "unresolved" if same else "matched",
+            )
             reference_label = "Dane referencyjne"
             output["checks"].append({"source": reference_label, "kind": "local", "state": output["outcome"]})
             if conflict:
@@ -369,7 +473,9 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
                 product["source_ids"] = [source_id + offset for source_id in product["source_ids"]]
         remote["warnings"] = output["warnings"] + remote["warnings"]
         remote["sources"] = output["sources"] + remote["sources"]
-        remote["candidates"] = output["candidates"] + [product_artwork(product) for product in remote["candidates"]]
+        remote["candidates"] = output["candidates"] + [
+            product_artwork(product) for product in remote["candidates"]
+        ]
         if output["outcome"] == "conflict":
             remote["outcome"] = "conflict"
         elif local and remote["outcome"] == "not_found":
@@ -401,7 +507,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
             raise HTTPException(422, "Wybierz od jednego do czterech zdjęć.")
         try:
             data = [image.file.read(MAX_IMAGE_BYTES + 1) for image in images]
-            with httpx.Client(timeout=180) as client:
+            with limited_job(vision_slots), httpx.Client(timeout=180) as client:
                 raw = read_vision(client, ollama_url, os.getenv("OLLAMA_MODEL", "qwen3-vl:8b"), data)
             return validate_vision(raw)
         except ImageInputError as error:
@@ -411,33 +517,74 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         except ModelOutputError as error:
             raise HTTPException(502, str(error)) from None
         except (ValueError, KeyError, TypeError):
-            raise HTTPException(502, "Model nie zwrócił prawidłowych danych. Spróbuj wyraźniejszego zdjęcia.") from None
+            raise HTTPException(
+                502, "Model nie zwrócił prawidłowych danych. Spróbuj wyraźniejszego zdjęcia."
+            ) from None
         finally:
             for image in images:
                 image.file.close()
 
     @app.get("/api/export.csv")
     def export_csv():
-        columns = ("id", "title", "kind", "platform", "edition", "region", "packaging_language", "game_language", "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "status", "has_disc", "has_box", "has_manual", "condition", "serial_number", "production_code", "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "identifiers", "sources", "from_bundle", "manual_not_applicable")
+        columns = (
+            "id",
+            "title",
+            "kind",
+            "platform",
+            "edition",
+            "region",
+            "packaging_language",
+            "game_language",
+            "release_year",
+            "publisher",
+            "manufacturer",
+            "model_code",
+            "factory_storage_gb",
+            "status",
+            "has_disc",
+            "has_box",
+            "has_manual",
+            "condition",
+            "serial_number",
+            "production_code",
+            "current_storage_gb",
+            "purchase_price_grosz",
+            "purchase_date",
+            "notes",
+            "identifiers",
+            "sources",
+            "from_bundle",
+            "manual_not_applicable",
+            "wishlist_links",
+            "barcode_not_applicable",
+        )
         stream = io.StringIO(newline="")
         writer = csv.DictWriter(stream, fieldnames=columns)
         writer.writeheader()
         for values in database().export_rows():
             writer.writerow({column: csv_cell(values.get(column)) for column in columns})
-        return Response(stream.getvalue().encode("utf-8-sig"), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="gamevault.csv"'})
+        return Response(
+            stream.getvalue().encode("utf-8-sig"),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="gamevault.csv"'},
+        )
 
     @app.get("/api/backup.sqlite3")
     def backup():
         # Temporary file is removed after download. The active database is never copied directly.
-        file = tempfile.NamedTemporaryFile(prefix="gamevault-", suffix=".sqlite3", delete=False)
-        path = Path(file.name)
-        file.close()
+        with tempfile.NamedTemporaryFile(prefix="gamevault-", suffix=".sqlite3", delete=False) as file:
+            path = Path(file.name)
         try:
             database().backup(path)
         except Exception:
             path.unlink(missing_ok=True)
             raise
-        return FileResponse(path, filename="gamevault-backup.sqlite3", media_type="application/vnd.sqlite3", background=BackgroundTask(path.unlink, missing_ok=True))
+        return FileResponse(
+            path,
+            filename="gamevault-backup.sqlite3",
+            media_type="application/vnd.sqlite3",
+            background=BackgroundTask(path.unlink, missing_ok=True),
+        )
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="web")
     return app

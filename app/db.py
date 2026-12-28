@@ -7,9 +7,9 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
+from .backup import snapshot
 from .identifiers import normalize_code, normalize_gtin
 from .lookup import title_key
-
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS products (
@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS collection (
     has_manual INTEGER CHECK(has_manual IN (0, 1)),
     manual_not_applicable INTEGER NOT NULL DEFAULT 0 CHECK(manual_not_applicable IN (0, 1)),
     from_bundle INTEGER NOT NULL DEFAULT 0 CHECK(from_bundle IN (0, 1)),
+    barcode_not_applicable INTEGER NOT NULL DEFAULT 0 CHECK(barcode_not_applicable IN (0, 1)),
     condition TEXT,
     serial_number TEXT,
     production_code TEXT,
@@ -107,14 +108,43 @@ CREATE TABLE IF NOT EXISTS sources (
 CREATE INDEX IF NOT EXISTS sources_product ON sources(product_id);
 """
 
-PRODUCT_FIELDS = frozenset((
-    "kind", "title", "platform", "edition", "region", "packaging_language", "game_language",
-    "release_year", "publisher", "manufacturer", "model_code", "factory_storage_gb", "cover_path", "igdb_id",
-))
-ITEM_FIELDS = frozenset((
-    "status", "has_disc", "has_box", "has_manual", "manual_not_applicable", "from_bundle", "condition", "serial_number", "production_code",
-    "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "wishlist_links", "own_photo_path",
-))
+PRODUCT_FIELDS = frozenset(
+    (
+        "kind",
+        "title",
+        "platform",
+        "edition",
+        "region",
+        "packaging_language",
+        "game_language",
+        "release_year",
+        "publisher",
+        "manufacturer",
+        "model_code",
+        "factory_storage_gb",
+        "cover_path",
+        "igdb_id",
+    )
+)
+ITEM_FIELDS = frozenset(
+    (
+        "status",
+        "has_disc",
+        "has_box",
+        "has_manual",
+        "manual_not_applicable",
+        "from_bundle",
+        "condition",
+        "serial_number",
+        "production_code",
+        "current_storage_gb",
+        "purchase_price_grosz",
+        "purchase_date",
+        "notes",
+        "wishlist_links",
+        "barcode_not_applicable",
+    )
+)
 IDENTIFIER_TYPES = frozenset(("ean13", "upc", "gtin", "disc_serial", "model_code", "manufacturer_product_code"))
 
 
@@ -159,9 +189,11 @@ class Database:
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(collection)")}
             if "wishlist_links" not in columns:
                 connection.execute("ALTER TABLE collection ADD COLUMN wishlist_links TEXT NOT NULL DEFAULT '[]'")
-            for column in ("from_bundle", "manual_not_applicable"):
+            for column in ("from_bundle", "manual_not_applicable", "barcode_not_applicable"):
                 if column not in columns:
-                    connection.execute(f"ALTER TABLE collection ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0 CHECK({column} IN (0, 1))")
+                    connection.execute(
+                        f"ALTER TABLE collection ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0 CHECK({column} IN (0, 1))"
+                    )
 
     @contextmanager
     def connect(self):
@@ -169,7 +201,9 @@ class Database:
         connection.row_factory = sqlite3.Row
         connection.create_function("casefold", 1, lambda value: (value or "").casefold(), deterministic=True)
         connection.create_function("title_key", 1, title_key, deterministic=True)
-        connection.create_function("code_key", 1, lambda value: re.sub(r"[^A-Z0-9]", "", (value or "").upper()), deterministic=True)
+        connection.create_function(
+            "code_key", 1, lambda value: re.sub(r"[^A-Z0-9]", "", (value or "").upper()), deterministic=True
+        )
         connection.execute("PRAGMA foreign_keys=ON")
         try:
             with connection:
@@ -182,11 +216,21 @@ class Database:
         # All table and column names are selected by internal whitelists; values are bound.
         columns = ", ".join(data)
         placeholders = ", ".join("?" for _ in data)
-        return connection.execute(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", tuple(data.values())).lastrowid
+        return connection.execute(
+            f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", tuple(data.values())
+        ).lastrowid
 
-    def add_item(self, item: dict, *, product: dict | None = None, product_id: int | None = None,
-                 identifiers: list[dict] | None = None, sources: list[dict] | None = None,
-                 confirmed_gtin: str | None = None, draft_id: int | None = None) -> int:
+    def add_item(
+        self,
+        item: dict,
+        *,
+        product: dict | None = None,
+        product_id: int | None = None,
+        identifiers: list[dict] | None = None,
+        sources: list[dict] | None = None,
+        confirmed_gtin: str | None = None,
+        draft_id: int | None = None,
+    ) -> int:
         """Create a copy and optionally its product in one transaction."""
         if (product is None) == (product_id is None):
             raise ValueError("Podaj nowy produkt albo ID istniejącego produktu.")
@@ -196,7 +240,10 @@ class Database:
         with self.connect() as connection:
             if draft_id is not None or confirmed_gtin is not None:
                 connection.execute("BEGIN IMMEDIATE")
-            if draft_id is not None and not connection.execute("DELETE FROM drafts WHERE id=?", (draft_id,)).rowcount:
+            if (
+                draft_id is not None
+                and not connection.execute("DELETE FROM drafts WHERE id=?", (draft_id,)).rowcount
+            ):
                 raise ValueError("Szkic został już uzupełniony lub usunięty.")
             if product is not None:
                 product = fields(product, PRODUCT_FIELDS)
@@ -224,18 +271,30 @@ class Database:
                 return None
             product_id = item["product_id"]
             product = connection.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
-            identifiers = connection.execute("SELECT * FROM identifiers WHERE product_id=? ORDER BY id", (product_id,)).fetchall()
-            sources = connection.execute("SELECT * FROM sources WHERE product_id=? ORDER BY id", (product_id,)).fetchall()
+            identifiers = connection.execute(
+                "SELECT * FROM identifiers WHERE product_id=? ORDER BY id", (product_id,)
+            ).fetchall()
+            sources = connection.execute(
+                "SELECT * FROM sources WHERE product_id=? ORDER BY id", (product_id,)
+            ).fetchall()
             photo = connection.execute("SELECT 1 FROM item_photos WHERE item_id=?", (item_id,)).fetchone()
-            return {"item": dict(item, wishlist_links=json.loads(item["wishlist_links"])), "product": dict(product), "identifiers": [dict(row) for row in identifiers],
-                    "sources": [dict(row) for row in sources], "has_photo": photo is not None}
+            return {
+                "item": dict(item, wishlist_links=json.loads(item["wishlist_links"])),
+                "product": dict(product),
+                "identifiers": [dict(row) for row in identifiers],
+                "sources": [dict(row) for row in sources],
+                "has_photo": photo is not None,
+            }
 
     @staticmethod
     def _check_gtin(connection, product_id, canonical, replace_ids=()):
         codes = "canonical_value=? AND type IN ('gtin','ean13','upc')"
-        assigned = {row[0] for row in connection.execute(
-            f"SELECT DISTINCT product_id FROM identifiers WHERE {codes}", (canonical,)
-        )}
+        assigned = {
+            row[0]
+            for row in connection.execute(
+                f"SELECT DISTINCT product_id FROM identifiers WHERE {codes}", (canonical,)
+            )
+        }
         conflicts = assigned - {product_id}
         if conflicts != set(replace_ids):
             raise CatalogConflict("Kod jest przypisany do innego wydania. Sprawdź aktualne wyniki.")
@@ -249,12 +308,21 @@ class Database:
         if replace_ids:
             connection.execute(f"DELETE FROM identifiers WHERE {codes} AND product_id<>?", (canonical, product_id))
         if already_bound:
-            connection.execute(f"UPDATE identifiers SET verified=1 WHERE {codes} AND product_id=?", (canonical, product_id))
+            connection.execute(
+                f"UPDATE identifiers SET verified=1 WHERE {codes} AND product_id=?", (canonical, product_id)
+            )
         else:
-            Database._insert(connection, "identifiers", {
-                "product_id": product_id, "type": "gtin", "value": gtin,
-                "canonical_value": canonical, "verified": True,
-            })
+            Database._insert(
+                connection,
+                "identifiers",
+                {
+                    "product_id": product_id,
+                    "type": "gtin",
+                    "value": gtin,
+                    "canonical_value": canonical,
+                    "verified": True,
+                },
+            )
 
     def bind_gtin(self, product_id, gtin, replace_ids):
         with self.connect() as connection:
@@ -266,16 +334,20 @@ class Database:
 
     def unbind_gtin(self, product_id, gtin):
         with self.connect() as connection:
-            return connection.execute(
-                "DELETE FROM identifiers WHERE product_id=? AND canonical_value=? AND type IN ('gtin','ean13','upc')",
-                (product_id, normalize_gtin(gtin)),
-            ).rowcount > 0
+            return (
+                connection.execute(
+                    "DELETE FROM identifiers WHERE product_id=? AND canonical_value=? AND type IN ('gtin','ean13','upc')",
+                    (product_id, normalize_gtin(gtin)),
+                ).rowcount
+                > 0
+            )
 
     def save_photo(self, item_id: int, jpeg: bytes, preview: bytes) -> None:
         with self.connect() as connection:
             connection.execute(
                 """INSERT INTO item_photos(item_id, jpeg) VALUES (?, ?)
-                   ON CONFLICT(item_id) DO UPDATE SET jpeg=excluded.jpeg""", (item_id, jpeg)
+                   ON CONFLICT(item_id) DO UPDATE SET jpeg=excluded.jpeg""",
+                (item_id, jpeg),
             )
             connection.execute("INSERT INTO public_covers(item_id, preview) VALUES (?, ?)", (item_id, preview))
 
@@ -290,22 +362,32 @@ class Database:
 
     def list_drafts(self):
         with self.connect() as connection:
-            return [dict(row) for row in connection.execute(
-                """SELECT id, gtin, title, platform,
+            return [
+                dict(row)
+                for row in connection.execute(
+                    """SELECT id, gtin, title, platform,
                    EXISTS (SELECT 1 FROM draft_photos WHERE draft_id=drafts.id) AS has_photo
-                   FROM drafts ORDER BY id""")]
+                   FROM drafts ORDER BY id"""
+                )
+            ]
 
     def save_draft(self, gtin, title, platform, jpeg=None):
         with self.connect() as connection:
-            draft = dict(connection.execute(
-                """INSERT INTO drafts(gtin, canonical_gtin, title, platform) VALUES (?, ?, ?, ?)
+            draft = dict(
+                connection.execute(
+                    """INSERT INTO drafts(gtin, canonical_gtin, title, platform) VALUES (?, ?, ?, ?)
                    ON CONFLICT(canonical_gtin) DO UPDATE SET
                        title=coalesce(excluded.title, drafts.title), platform=coalesce(excluded.platform, drafts.platform)
-                   RETURNING id, gtin, title, platform""", (gtin, normalize_gtin(gtin), title, platform)
-            ).fetchone())
+                   RETURNING id, gtin, title, platform""",
+                    (gtin, normalize_gtin(gtin), title, platform),
+                ).fetchone()
+            )
             if jpeg is not None:
-                connection.execute("""INSERT INTO draft_photos VALUES (?,?)
-                                      ON CONFLICT(draft_id) DO UPDATE SET jpeg=excluded.jpeg""", (draft["id"], jpeg))
+                connection.execute(
+                    """INSERT INTO draft_photos VALUES (?,?)
+                                      ON CONFLICT(draft_id) DO UPDATE SET jpeg=excluded.jpeg""",
+                    (draft["id"], jpeg),
+                )
             return draft
 
     def get_draft_photo(self, draft_id):
@@ -325,29 +407,36 @@ class Database:
                 """SELECT f.item_id, f.jpeg FROM item_photos f
                    WHERE NOT EXISTS (SELECT 1 FROM public_covers pc WHERE pc.item_id=f.item_id)"""
             )
-            connection.executemany("INSERT INTO public_covers(item_id, preview) VALUES (?, ?)",
-                                   ((item_id, make_preview(jpeg)) for item_id, jpeg in missing))
+            connection.executemany(
+                "INSERT INTO public_covers(item_id, preview) VALUES (?, ?)",
+                ((item_id, make_preview(jpeg)) for item_id, jpeg in missing),
+            )
 
     def photo_preview(self, token: str):
         with self.connect() as connection:
             row = connection.execute(
                 """SELECT pc.preview FROM public_covers pc
                    JOIN collection c ON c.id=pc.item_id
-                   WHERE pc.token=? AND c.status IN ('owned','wishlist')""", (token,)
+                   WHERE pc.token=? AND c.status IN ('owned','wishlist')""",
+                (token,),
             ).fetchone()
             return row[0] if row else None
 
     def public_releases(self, status: str) -> list[dict]:
         """One card per release in the requested public list."""
         with self.connect() as connection:
-            return [dict(row) for row in connection.execute(
-                """SELECT p.title, p.platform, p.kind, p.cover_path, p.model_code, p.packaging_language,
+            return [
+                dict(row)
+                for row in connection.execute(
+                    """SELECT p.title, p.platform, p.kind, p.cover_path, p.model_code, p.packaging_language,
                           min(pc.token) AS photo_token, json_group_array(json(c.wishlist_links)) AS link_groups
                    FROM products p JOIN collection c ON c.product_id=p.id
                    LEFT JOIN public_covers pc ON pc.item_id=c.id
                    WHERE c.status=? GROUP BY p.id
-                   ORDER BY casefold(p.title), p.platform, p.id""", (status,)
-            )]
+                   ORDER BY casefold(p.title), p.platform, p.id""",
+                    (status,),
+                )
+            ]
 
     def list_items(self, *, query: str = "", platform: str = "", kind: str = "", status: str = "") -> list[dict]:
         conditions, params = [], []
@@ -368,6 +457,7 @@ class Database:
                 params.append(value)
         statement = """SELECT c.id, c.product_id, c.status, c.condition, c.purchase_price_grosz,
                           c.has_disc, c.has_box, c.has_manual, c.manual_not_applicable, c.from_bundle,
+                          c.barcode_not_applicable, json_array_length(c.wishlist_links) AS offer_count,
                           p.title, p.kind, p.platform, p.edition, p.region, p.packaging_language,
                           p.model_code, p.cover_path,
                           EXISTS (SELECT 1 FROM item_photos WHERE item_id=c.id) AS has_photo
@@ -377,11 +467,15 @@ class Database:
         with self.connect() as connection:
             connection.execute("BEGIN")
             codes = {}
-            for row in connection.execute("SELECT product_id, type, value, canonical_value, verified FROM identifiers ORDER BY id"):
+            for row in connection.execute(
+                "SELECT product_id, type, value, canonical_value, verified FROM identifiers ORDER BY id"
+            ):
                 item = dict(row)
                 codes.setdefault(item.pop("product_id"), []).append(item)
-            return [dict(row, identifiers=codes.get(row["product_id"], []))
-                    for row in connection.execute(statement + " ORDER BY casefold(p.title), c.id", params)]
+            return [
+                dict(row, identifiers=codes.get(row["product_id"], []))
+                for row in connection.execute(statement + " ORDER BY casefold(p.title), c.id", params)
+            ]
 
     def find_identifier(self, kind: str, value: str) -> list[dict]:
         canonical = canonical_identifier(kind, value)
@@ -395,10 +489,15 @@ class Database:
             sql = "SELECT p.*, MAX(i.verified) AS identifier_verified FROM products p JOIN identifiers i ON p.id=i.product_id WHERE i.type=? AND i.canonical_value=? GROUP BY p.id"
             params = (kind, canonical)
         with self.connect() as connection:
-            return [dict(row) for row in connection.execute(
-                f"""SELECT release.*, (SELECT count(*) FROM collection WHERE product_id=release.id AND status='owned') AS owned_count,
+            return [
+                dict(row)
+                for row in connection.execute(
+                    f"""SELECT release.*, (SELECT count(*) FROM collection WHERE product_id=release.id AND status='owned') AS owned_count,
                     (SELECT id FROM collection WHERE product_id=release.id ORDER BY status, id LIMIT 1) AS item_id
-                    FROM ({sql}) release ORDER BY release.id""", params)]
+                    FROM ({sql}) release ORDER BY release.id""",
+                    params,
+                )
+            ]
 
     def find_products(self, title: str, platform: str = "") -> list[dict]:
         """Search cached releases, including those with no owned copy."""
@@ -417,14 +516,17 @@ class Database:
             connection.execute("BEGIN")
             identifiers, sources = {}, {}
             for row in connection.execute("SELECT product_id, type, value FROM identifiers ORDER BY id"):
-                identifiers.setdefault(row["product_id"], []).append(f'{row["type"]}: {row["value"]}')
+                identifiers.setdefault(row["product_id"], []).append(f"{row['type']}: {row['value']}")
             for row in connection.execute("SELECT product_id, url FROM sources ORDER BY id"):
                 sources.setdefault(row["product_id"], []).append(row["url"])
             for row in connection.execute(
                 "SELECT c.*, p.* FROM collection c JOIN products p ON p.id=c.product_id ORDER BY casefold(p.title), c.id"
             ):
-                yield dict(row, identifiers="; ".join(identifiers.get(row["product_id"], [])),
-                           sources="; ".join(sources.get(row["product_id"], [])))
+                yield dict(
+                    row,
+                    identifiers="; ".join(identifiers.get(row["product_id"], [])),
+                    sources="; ".join(sources.get(row["product_id"], [])),
+                )
 
     def update_item(self, item_id: int, changes: dict) -> bool:
         return self._update("collection", item_id, item_storage_fields(changes))
@@ -439,8 +541,15 @@ class Database:
                    WHERE id=? AND kind='game' AND title=? AND platform IS ? AND edition IS ?
                      AND region IS ? AND packaging_language IS ? AND coalesce(cover_path, '')=''
                      AND EXISTS (SELECT 1 FROM collection WHERE product_id=products.id)""",
-                (url, game["product_id"], game["title"], game["platform"], game["edition"],
-                 game["region"], game["packaging_language"]),
+                (
+                    url,
+                    game["product_id"],
+                    game["title"],
+                    game["platform"],
+                    game["edition"],
+                    game["region"],
+                    game["packaging_language"],
+                ),
             )
             return result.rowcount == 1
 
@@ -453,10 +562,22 @@ class Database:
     @staticmethod
     def _update_record(connection, table: str, record_id: int, changes: dict) -> bool:
         assignments = ", ".join(f"{column}=?" for column in changes)
-        return connection.execute(f"UPDATE {table} SET {assignments}, updated_at=CURRENT_TIMESTAMP WHERE id=?", (*changes.values(), record_id)).rowcount == 1
+        return (
+            connection.execute(
+                f"UPDATE {table} SET {assignments}, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (*changes.values(), record_id),
+            ).rowcount
+            == 1
+        )
 
-    def edit_item(self, item_id: int, *, item: dict | None = None, product: dict | None = None,
-                  identifiers: list[dict] | None = None) -> bool:
+    def edit_item(
+        self,
+        item_id: int,
+        *,
+        item: dict | None = None,
+        product: dict | None = None,
+        identifiers: list[dict] | None = None,
+    ) -> bool:
         """Edit an item and its shared product atomically; preserve existing sources."""
         item = item_storage_fields(item or {})
         product = fields(product or {}, PRODUCT_FIELDS)
@@ -473,28 +594,30 @@ class Database:
             if product:
                 self._update_record(connection, "products", product_id, product)
             if identifiers is not None:
-                previous = {row[0] for row in connection.execute(
-                    """SELECT canonical_value FROM identifiers WHERE product_id=?
-                       AND verified=1 AND type IN ('gtin','ean13','upc')""", (product_id,)
-                )}
+                previous = {
+                    row[0]
+                    for row in connection.execute(
+                        """SELECT canonical_value FROM identifiers WHERE product_id=?
+                       AND verified=1 AND type IN ('gtin','ean13','upc')""",
+                        (product_id,),
+                    )
+                }
                 connection.execute("DELETE FROM identifiers WHERE product_id=?", (product_id,))
                 for identifier in identifiers:
                     identifier = fields(identifier, frozenset(("type", "value", "source_url", "verified")))
                     identifier["canonical_value"] = canonical_identifier(identifier["type"], identifier["value"])
-                    if (identifier.get("verified") and identifier["type"] in ("gtin", "ean13", "upc")
-                            and identifier["canonical_value"] not in previous):
+                    if (
+                        identifier.get("verified")
+                        and identifier["type"] in ("gtin", "ean13", "upc")
+                        and identifier["canonical_value"] not in previous
+                    ):
                         self._check_gtin(connection, product_id, identifier["canonical_value"])
                     self._insert(connection, "identifiers", {"product_id": product_id, **identifier})
             return True
 
     def backup(self, path: str | Path) -> None:
         """Include committed WAL data in a consistent SQLite snapshot."""
-        with self.connect() as source:
-            destination = sqlite3.connect(path)
-            try:
-                source.backup(destination)
-            finally:
-                destination.close()
+        snapshot(self.path, Path(path))
 
     def delete_item(self, item_id: int) -> bool:
         # Keep the known release for future local lookups, even after deleting its last copy.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Encrypt a consistent GameVault database snapshot
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/gamevault
+ExecStart=/bin/bash deploy/backup.sh
+UMask=0077
+TimeoutStartSec=30min
