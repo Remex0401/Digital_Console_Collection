@@ -26,7 +26,23 @@ async function loadGallery() {
                 (!platform || item.platform === platform) &&
                 [item.title, item.platform].some(value => value?.toLocaleLowerCase("pl").includes(query))
             );
-            $("collection").replaceChildren(...matches.map(item => collectionCard(item, kindNames[item.kind]).card));
+            $("collection").replaceChildren(...matches.map(item => {
+                const {card, info} = collectionCard(item, kindNames[item.kind]);
+                if (item.packaging_language) {
+                    info.append(node("span", "card-meta", `Język opakowania: ${item.packaging_language}`));
+                }
+                for (const [index, address] of (item.wishlist_links || []).entries()) {
+                    let url;
+                    try { url = new URL(address); } catch { continue; }
+                    if (!["http:", "https:"].includes(url.protocol)) continue;
+                    const link = node("a", "", `Oferta ${index + 1} · ${url.hostname}`);
+                    link.href = url.href;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                    info.append(link);
+                }
+                return card;
+            }));
             $("result-count").textContent = `Wyniki: ${matches.length} z ${items.length}`;
             $("empty-state").hidden = matches.length > 0;
             $("empty-title").textContent = items.length ? "Brak wyników" :

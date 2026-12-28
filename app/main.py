@@ -4,6 +4,7 @@ import base64
 import binascii
 import csv
 import io
+import json
 import os
 import sqlite3
 import tempfile
@@ -113,12 +114,19 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.get("/api/gallery")
     def gallery_items(status: Status = "owned"):
         # Never pass a product or copy dictionary through to anonymous clients.
-        return [
-            {"title": release["title"], "platform": release["platform"], "kind": release["kind"],
-             "image_url": (f"/api/gallery/covers/{release['photo_token']}" if release["photo_token"]
-                           else product_artwork(release)["image_url"])}
-            for release in database().public_releases(status)
-        ]
+        cards = []
+        for release in database().public_releases(status):
+            card = {key: release[key] for key in ("title", "platform", "kind")}
+            token = release["photo_token"]
+            card["image_url"] = f"/api/gallery/covers/{token}" if token else product_artwork(release)["image_url"]
+            if status == "wishlist":
+                links = dict.fromkeys(url for group in json.loads(release["link_groups"]) for url in group)
+                if links:
+                    card["wishlist_links"] = list(links)
+                if release["packaging_language"]:
+                    card["packaging_language"] = release["packaging_language"]
+            cards.append(card)
+        return cards
 
     @app.get("/api/gallery/covers/{token}")
     def gallery_photo(token: str):

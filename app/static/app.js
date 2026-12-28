@@ -234,6 +234,12 @@ function setFormFields(fields, values) {
     }
 }
 
+function syncWishlistLinks() {
+    $("wishlist-links-field").hidden = form.elements.namedItem("status").value !== "wishlist";
+}
+
+form.elements.namedItem("status").addEventListener("change", syncWishlistLinks);
+
 function showStep(number) {
     step = number;
     const editing = editingId !== null;
@@ -245,6 +251,7 @@ function showStep(number) {
     $("scan-step").hidden = editing || step !== 1;
     $("release-step").hidden = !editing && step !== 2;
     $("copy-step").hidden = !editing && step !== 3;
+    syncWishlistLinks();
     $("step-back").hidden = editing || step === 1;
     $("step-next").hidden = editing || step === 3;
     $("save-item").hidden = !editing && step !== 3;
@@ -292,6 +299,7 @@ async function openExisting(id) {
         selectedSources = detail.sources;
         setFormFields(productFields, detail.product);
         setFormFields(itemFields, detail.item);
+        form.elements.namedItem("wishlist_links").value = (detail.item.wishlist_links || []).join("\n");
         form.elements.namedItem("from_bundle").checked = Boolean(detail.item.from_bundle);
         form.elements.namedItem("manual_not_applicable").checked = Boolean(detail.item.manual_not_applicable);
         syncManual();
@@ -466,6 +474,10 @@ function readFields(fields) {
 
 function readItem() {
     const item = readFields(itemFields);
+    if (item.status === "wishlist") {
+        item.wishlist_links = form.elements.namedItem("wishlist_links").value
+            .split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    }
     const price = form.elements.namedItem("purchase_price").value;
     item.purchase_price_grosz = price === "" ? null : Math.round(Number(price) * 100);
     item.from_bundle = form.elements.namedItem("from_bundle").checked;
@@ -1266,6 +1278,7 @@ for (const name of ["title", "kind", "platform", "edition", "region"]) {
 }
 $("own-item").addEventListener("click", () => {
     form.elements.namedItem("status").value = "owned";
+    syncWishlistLinks();
     form.elements.namedItem("purchase_date").focus();
 });
 $("choose-own-photo").addEventListener("click", () => $("own-photo-input").click());

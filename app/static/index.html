@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="stylesheet" href="/style.css?v=6">
   <script src="/cards.js?v=6" defer></script>
-  <script src="/app.js?v=7" defer></script>
+  <script src="/app.js?v=8" defer></script>
 </head>
 <body>
   <header class="sidebar">
@@ -180,6 +180,11 @@
               <label><span>Data zakupu</span><input name="purchase_date" type="date"></label>
               <label><span>Numer seryjny (prywatny)</span><input name="serial_number" maxlength="160" autocomplete="off"></label>
             </div>
+            <label id="wishlist-links-field" hidden>
+              <span>Linki do ofert</span>
+              <textarea name="wishlist_links" rows="3" maxlength="21000" placeholder="https://…" aria-describedby="wishlist-links-help"></textarea>
+              <small id="wishlist-links-help" class="hint">Jeden link w wierszu, maksymalnie 10. Linki pojawią się na publicznej liście życzeń.</small>
+            </label>
             <details class="advanced"><summary>Pamięć, kod produkcji i notatki</summary><div class="form-grid">
               <label><span>Kod produkcji</span><input name="production_code" maxlength="160" placeholder="np. DATE CODE"></label>
               <label><span>Rzeczywista pamięć (GB)</span><input name="current_storage_gb" type="number" min="0" max="2147483647" step="1"></label>

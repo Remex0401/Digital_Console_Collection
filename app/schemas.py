@@ -68,6 +68,14 @@ class ItemInput(InputModel):
     purchase_price_grosz: NonNegativeInt | None = None
     purchase_date: date | None = None
     notes: Annotated[str, StringConstraints(max_length=10000)] | None = None
+    wishlist_links: list[HttpUrl] = Field(default_factory=list, max_length=10)
+
+    @field_validator("wishlist_links")
+    @classmethod
+    def validate_wishlist_links(cls, links):
+        if any(link.username is not None or link.password is not None for link in links):
+            raise ValueError("Usuń dane logowania z adresu oferty.")
+        return list(dict.fromkeys(links))
 
 
 class IdentifierInput(InputModel):

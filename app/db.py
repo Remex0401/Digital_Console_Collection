@@ -1,5 +1,6 @@
 """SQLite storage for product releases and separately owned copies."""
 
+import json
 import re
 import sqlite3
 from collections.abc import Callable
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS collection (
     purchase_price_grosz INTEGER CHECK(purchase_price_grosz >= 0),
     purchase_date TEXT,
     notes TEXT,
+    wishlist_links TEXT NOT NULL DEFAULT '[]',
     own_photo_path TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -111,7 +113,7 @@ PRODUCT_FIELDS = frozenset((
 ))
 ITEM_FIELDS = frozenset((
     "status", "has_disc", "has_box", "has_manual", "manual_not_applicable", "from_bundle", "condition", "serial_number", "production_code",
-    "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "own_photo_path",
+    "current_storage_gb", "purchase_price_grosz", "purchase_date", "notes", "wishlist_links", "own_photo_path",
 ))
 IDENTIFIER_TYPES = frozenset(("ean13", "upc", "gtin", "disc_serial", "model_code", "manufacturer_product_code"))
 
@@ -120,6 +122,13 @@ def fields(data: dict, allowed: frozenset) -> dict:
     if data.keys() - allowed:
         raise ValueError(f"Nieznane pola: {', '.join(sorted(data.keys() - allowed))}")
     return data.copy()
+
+
+def item_storage_fields(data: dict) -> dict:
+    item = fields(data, ITEM_FIELDS)
+    if "wishlist_links" in item:
+        item["wishlist_links"] = json.dumps(item["wishlist_links"])
+    return item
 
 
 def canonical_identifier(kind: str, value: str) -> str:
@@ -148,6 +157,8 @@ class Database:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute("DROP TRIGGER IF EXISTS unpublish_reclassified_game")
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(collection)")}
+            if "wishlist_links" not in columns:
+                connection.execute("ALTER TABLE collection ADD COLUMN wishlist_links TEXT NOT NULL DEFAULT '[]'")
             for column in ("from_bundle", "manual_not_applicable"):
                 if column not in columns:
                     connection.execute(f"ALTER TABLE collection ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0 CHECK({column} IN (0, 1))")
@@ -181,7 +192,7 @@ class Database:
             raise ValueError("Podaj nowy produkt albo ID istniejącego produktu.")
         if product is None and (identifiers or sources):
             raise ValueError("Identyfikatory i źródła należy przypisywać do nowego produktu.")
-        item = fields(item, ITEM_FIELDS)
+        item = item_storage_fields(item)
         with self.connect() as connection:
             if draft_id is not None or confirmed_gtin is not None:
                 connection.execute("BEGIN IMMEDIATE")
@@ -216,7 +227,7 @@ class Database:
             identifiers = connection.execute("SELECT * FROM identifiers WHERE product_id=? ORDER BY id", (product_id,)).fetchall()
             sources = connection.execute("SELECT * FROM sources WHERE product_id=? ORDER BY id", (product_id,)).fetchall()
             photo = connection.execute("SELECT 1 FROM item_photos WHERE item_id=?", (item_id,)).fetchone()
-            return {"item": dict(item), "product": dict(product), "identifiers": [dict(row) for row in identifiers],
+            return {"item": dict(item, wishlist_links=json.loads(item["wishlist_links"])), "product": dict(product), "identifiers": [dict(row) for row in identifiers],
                     "sources": [dict(row) for row in sources], "has_photo": photo is not None}
 
     @staticmethod
@@ -330,7 +341,8 @@ class Database:
         """One card per release in the requested public list."""
         with self.connect() as connection:
             return [dict(row) for row in connection.execute(
-                """SELECT p.title, p.platform, p.kind, p.cover_path, p.model_code, min(pc.token) AS photo_token
+                """SELECT p.title, p.platform, p.kind, p.cover_path, p.model_code, p.packaging_language,
+                          min(pc.token) AS photo_token, json_group_array(json(c.wishlist_links)) AS link_groups
                    FROM products p JOIN collection c ON c.product_id=p.id
                    LEFT JOIN public_covers pc ON pc.item_id=c.id
                    WHERE c.status=? GROUP BY p.id
@@ -415,7 +427,7 @@ class Database:
                            sources="; ".join(sources.get(row["product_id"], [])))
 
     def update_item(self, item_id: int, changes: dict) -> bool:
-        return self._update("collection", item_id, fields(changes, ITEM_FIELDS))
+        return self._update("collection", item_id, item_storage_fields(changes))
 
     def update_product(self, product_id: int, changes: dict) -> bool:
         return self._update("products", product_id, fields(changes, PRODUCT_FIELDS))
@@ -446,7 +458,7 @@ class Database:
     def edit_item(self, item_id: int, *, item: dict | None = None, product: dict | None = None,
                   identifiers: list[dict] | None = None) -> bool:
         """Edit an item and its shared product atomically; preserve existing sources."""
-        item = fields(item or {}, ITEM_FIELDS)
+        item = item_storage_fields(item or {})
         product = fields(product or {}, PRODUCT_FIELDS)
         if not item and not product and identifiers is None:
             raise ValueError("Nie podano zmian.")
