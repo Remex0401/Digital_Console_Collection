@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>GameVault · Demo</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17212c; --muted: #536171; --surface: white; --background: #f3f5f7;
+      --accent: #087c6b; --tag: #e7f2ef; --line: #dce2e7;
+      font: 14px/1.5 system-ui, sans-serif;
+      color: var(--ink); background: var(--background);
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --ink: #e2e8f0; --muted: #b7c5d6; --surface: #1e293b; --background: #0f172a;
+      --accent: #5eead4; --tag: #23443f; --line: #334155;
+    }
+    * { box-sizing: border-box }
+    body, h1, h2 { margin: 0 }
+    header { background: var(--surface); border-bottom: 1px solid var(--line) }
+    main, .bar { width: min(940px, 92%); margin: auto }
+    .bar, .tools, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+    .bar { padding: 15px 0 }
+    .bar strong { font-size: 21px; letter-spacing: -.6px }
+    .badge { background: var(--tag); color: var(--accent); border-radius: 6px; font-size: 12px; font-weight: 650; padding: 3px 8px }
+    .tools { margin: 28px 0 0 }
+    h1 { font-size: 30px; letter-spacing: -.8px; margin-right: auto }
+    input, select {
+      color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+      font: inherit; padding: 10px 12px; border-radius: 9px; min-height: 44px; min-width: 0;
+    }
+    input { width: min(280px, 100%) }
+    input::placeholder, p { color: var(--muted) }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px }
+    article { background: var(--surface); overflow: hidden; border-radius: 14px; box-shadow: 0 1px 3px #0001 }
+    .info { padding: 14px }
+    h2 { font-size: 16px; margin-bottom: 6px }
+    .info p { font-size: 13px; margin: 6px 0 0 }
+    article svg { width: 100%; display: block; font-family: Arial, sans-serif }
+    footer { margin: 22px 0; justify-content: space-between }
+    #empty { text-align: center; padding: 50px 10px }
+    @media (max-width: 720px) {
+      .grid { grid-template-columns: repeat(2, 1fr); gap: 12px }
+      h1 { width: 100%; font-size: 26px }
+      h2 { font-size: 14px }
+      input { flex: 1 }
+      input, select { font-size: 16px }
+      .info { padding: 10px }
+    }
+    @media (max-width: 360px) {
+      input { flex-basis: 100% }
+      .grid { grid-template-columns: 1fr }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <svg width="36" height="36" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="16" fill="#5eead4"/>
+        <circle cx="32" cy="32" r="21" fill="none" stroke="#0f172a" stroke-width="5"/>
+        <path d="M28 20h8v8h8v8h-8v8h-8v-8h-8v-8h8z" fill="#0f172a"/>
+      </svg>
+      <strong>GameVault</strong>
+      <span class="badge">DEMO</span>
+    </div>
+  </header>
+  <main>
+    <div class="tools">
+      <h1 data-pl="Moja kolekcja">My collection</h1>
+      <input type="search" id="search" aria-label="Search" placeholder="Search games">
+      <select id="platform" aria-label="Platform">
+        <option value="" data-pl="Platforma">Platform</option>
+        <option>PS2</option><option>PS4</option><option>Nintendo Switch</option>
+      </select>
+    </div>
+    <p id="count" aria-live="polite"></p>
+    <section class="grid">
+      <article>
+        <svg viewBox="0 0 300 400" aria-hidden="true">
+          <defs>
+            <linearGradient id="sunset" x2="0" y2="1">
+              <stop stop-color="#251651"/><stop offset=".4" stop-color="#a53376"/>
+              <stop offset=".67" stop-color="#ff784c"/><stop offset="1" stop-color="#301540"/>
+            </linearGradient>
+            <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff5a2"/><stop offset="1" stop-color="#ff5555"/></linearGradient>
+          </defs>
+          <rect width="300" height="400" fill="url(#sunset)"/>
+          <circle cx="189" cy="205" r="80" fill="url(#sun)"/>
+          <path d="M0 166H300M0 178H300M0 191H300M0 206H300M0 222H300" stroke="#c3386f" stroke-width="3"/>
+          <path fill="#642561" d="M0 190L28 205 62 183 100 233 131 212 162 236 191 225 212 231 280 176 300 185V300H0Z"/>
+          <path fill="#20183f" d="M0 171L36 210 59 200 95 243 171 247 238 228 300 195V400H0Z"/>
+          <path fill="#63317f" d="M0 306Q278 244 156 245Q300 243 55 400H0Z"/>
+          <path fill="none" stroke="#ff516c" stroke-width="5" d="M15 400Q259 252 181 246M137 400Q285 246 175 246"/>
+          <path stroke="#fddcb1" stroke-width="3" d="M20 362L88 321M117 302L139 290M152 282L163 276"/>
+          <g transform="translate(152 297) skewX(-14)">
+            <path d="M0 55V10L12 3 26-21H94L111 3 120 10V55H98V45H22V55Z" fill="#100f28"/>
+            <path d="M18 1L30-16H90L103 1Z" fill="#574088"/>
+            <path d="M0 10H120L112 16H8Z" fill="#ff4164"/>
+            <path d="M8 22H42M78 22H112" stroke="#ffc687" stroke-width="6"/>
+          </g>
+          <g transform="skewX(-11)" fill="#fff5df" font-weight="900">
+            <text x="40" y="68" font-size="54" letter-spacing="-3">APEX</text>
+            <text x="45" y="109" font-size="40" textLength="250" lengthAdjust="spacingAndGlyphs" letter-spacing="-2">AFTERGLOW</text>
+          </g>
+        </svg>
+        <div class="info"><h2>Apex Afterglow</h2><span class="badge">PS2</span><p data-pl="Gra">Game</p></div>
+      </article>
+      <article>
+        <svg viewBox="0 0 300 400" aria-hidden="true">
+          <defs>
+            <linearGradient id="space" x2="0" y2="1">
+              <stop stop-color="#081826"/><stop offset=".58" stop-color="#195979"/><stop offset="1" stop-color="#80ebde"/>
+            </linearGradient>
+            <linearGradient id="ice" x1="0" x2=".95" y2=".3">
+              <stop stop-color="#fffadf"/><stop offset=".55" stop-color="#7cd5d7"/><stop offset="1" stop-color="#3988a9"/>
+            </linearGradient>
+            <pattern id="stars" width="79" height="93" patternUnits="userSpaceOnUse" fill="white">
+              <circle cx="7" cy="12" r="1"/><circle cx="46" cy="31" r=".6"/><circle cx="22" cy="71" r=".7"/>
+              <circle cx="37" cy="52" r=".5"/><circle cx="68" cy="88" r="1.1"/>
+            </pattern>
+          </defs>
+          <rect width="300" height="400" fill="url(#space)"/>
+          <rect width="300" height="300" fill="url(#stars)"/>
+          <circle cx="148" cy="198" r="90" fill="url(#ice)"/>
+          <path d="M-50 282Q103 260 360 96" fill="none" stroke="#092644" stroke-width="24" opacity=".36"/>
+          <g transform="rotate(-24 148 198)" fill="none" stroke="#dbfff6">
+            <ellipse cx="149" cy="198" rx="186" ry="15" stroke-width="4"/>
+            <ellipse cx="149" cy="198" rx="209" ry="21"/>
+          </g>
+          <circle cx="84" cy="152" r="14" fill="#12364d"/>
+          <path fill="#154361" d="M0 300L45 236 84 289 123 274 171 300 209 263 249 235 300 198V400H0Z"/>
+          <path fill="#081826" d="M0 257L47 285 55 279 150 328 192 306 237 298 300 259V400H0Z"/>
+          <path d="M143 332L146 309V294Q151 287 156 294V309L160 332H154L151 315 148 332Z" fill="#ff8758"/>
+          <circle cx="151" cy="286" r="5" fill="#ffd7a6"/>
+          <g fill="#e1fff8" text-anchor="middle">
+            <text x="155" y="58" font-size="32" letter-spacing="9">ORBITAL</text>
+            <text x="155" y="87" font-size="16" letter-spacing="12">ECHO</text>
+          </g>
+        </svg>
+        <div class="info"><h2>Orbital Echo</h2><span class="badge">PS4</span><p data-pl="Gra">Game</p></div>
+      </article>
+      <article>
+        <svg viewBox="0 0 300 400" aria-hidden="true">
+          <defs>
+            <linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#f6ba65"/><stop offset="1" stop-color="#fff4b7"/></linearGradient>
+            <path id="pine" d="M0 0L-19 42H-11L-28 73H-18L-35 104H-4V130H4V104H35L18 73H28L11 42H19Z"/>
+          </defs>
+          <rect width="300" height="400" fill="url(#dawn)"/>
+          <circle cx="123" cy="170" r="69" fill="#fff5c3"/>
+          <path d="M0 189L43 143 84 171 127 129 192 188 230 147 300 184V400H0Z" fill="#e78048"/>
+          <path d="M0 220Q35 162 140 218T300 196V400H0Z" fill="#70ab82"/>
+          <path d="M0 215Q70 255 154 229T300 218V400H0Z" fill="#357e69"/>
+          <path d="M0 290Q120 235 300 255V400H0Z" fill="#1e5653"/>
+          <path d="M84 400Q217 330 96 303T166 249Q28 273 125 287T233 400Z" fill="#ffd580"/>
+          <g fill="#123e3c">
+            <use href="#pine" transform="translate(22 106) scale(1.7)"/>
+            <use href="#pine" transform="translate(72 183) scale(.8)"/>
+            <use href="#pine" transform="translate(250 108) scale(1.45)"/>
+            <use href="#pine" transform="translate(299 65) scale(2.4)"/>
+            <path d="M0 289Q100 295 142 349L81 400H0ZM190 400Q199 302 300 302V400Z"/>
+          </g>
+          <path d="M102 154Q109 149 113 157Q116 150 125 150M133 143Q140 140 143 146Q146 139 152 140" stroke="#16352f" stroke-width="2" fill="none"/>
+          <g text-anchor="middle" fill="#173e39" font-family="Georgia, serif" font-weight="bold">
+            <text x="150" y="66" font-size="51" letter-spacing="-2">Amber</text>
+            <text x="150" y="103" font-size="35" letter-spacing="5">TRAIL</text>
+          </g>
+        </svg>
+        <div class="info"><h2>Amber Trail</h2><span class="badge">Nintendo Switch</span><p data-pl="Gra">Game</p></div>
+      </article>
+    </section>
+    <p id="empty" data-pl="Brak wyników. Zmień filtry lub wpisz inną nazwę." hidden>No results. Change your filters or try a different title.</p>
+    <footer>
+      <select id="language" aria-label="Language">
+        <option value="pl" lang="pl">Polski</option>
+        <option value="en" lang="en">English</option>
+      </select>
+      <select id="theme" aria-label="Theme">
+        <option value="system" data-pl="Motyw systemowy">System theme</option>
+        <option value="light" data-pl="Motyw jasny">Light theme</option>
+        <option value="dark" data-pl="Motyw ciemny">Dark theme</option>
+      </select>
+    </footer>
+  </main>
+  <script>
+    "use strict";
+    const byId = id => document.getElementById(id);
+    const search = byId("search");
+    const platform = byId("platform");
+    const language = byId("language");
+    const theme = byId("theme");
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    const games = [...document.querySelectorAll("article")];
+    const labels = document.querySelectorAll("[data-pl]");
+    for (const element of labels) element.dataset.en = element.textContent;
+
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      let count = 0;
+      for (const game of games) {
+        const name = game.querySelector("h2").textContent;
+        const device = game.querySelector(".badge").textContent;
+        game.hidden = Boolean(platform.value && device !== platform.value) ||
+          !(name + " " + device).toLowerCase().includes(query);
+        if (!game.hidden) count++;
+      }
+      const pl = language.value === "pl";
+      byId("count").textContent = (pl ? "Wyniki: " : "Results: ") + count + (pl ? " z " : " of ") + games.length;
+      byId("empty").hidden = count > 0;
+    }
+
+    function render() {
+      const pl = language.value === "pl";
+      document.documentElement.lang = language.value;
+      for (const element of labels) element.textContent = element.dataset[language.value];
+      search.placeholder = pl ? "Szukaj gry" : "Search games";
+      search.setAttribute("aria-label", search.placeholder);
+      platform.setAttribute("aria-label", pl ? "Platforma" : "Platform");
+      theme.setAttribute("aria-label", pl ? "Motyw" : "Theme");
+      language.setAttribute("aria-label", pl ? "Język interfejsu" : "Language");
+      document.documentElement.dataset.theme = theme.value === "system" ? (system.matches ? "dark" : "light") : theme.value;
+      filter();
+    }
+
+    language.value = /^pl\b/i.test(navigator.language) ? "pl" : "en";
+    for (const select of [language, theme]) {
+      const key = "gamevault.demo." + select.id;
+      try {
+        const saved = localStorage.getItem(key);
+        if ([...select.options].some(option => option.value === saved)) select.value = saved;
+      } catch { /* Storage is optional for local files. */ }
+      select.addEventListener("change", () => {
+        render();
+        try { localStorage.setItem(key, select.value); } catch { /* Use this tab only. */ }
+      });
+    }
+    system.addEventListener("change", render);
+    platform.addEventListener("change", filter);
+    search.addEventListener("input", filter);
+    render();
+  </script>
+</body>
+</html>
