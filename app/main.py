@@ -82,7 +82,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         )
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
-        elif request.url.path in ("/", "/index.html", "/app.js", "/style.css"):
+        elif request.url.path in ("/", "/index.html", "/app.js", "/style.css", "/theme.js"):
             response.headers["Cache-Control"] = "no-cache"
         return response
 

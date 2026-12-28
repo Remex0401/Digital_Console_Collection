@@ -5,16 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#18212d">
   <title>GameVault | Kolekcja</title>
-  <link rel="stylesheet" href="/style.css">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css?v=2">
   <script src="/app.js?v=2" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/" aria-label="GameVault"><span class="brand-mark">GV</span><span>GameVault</span></a>
-      <nav class="header-actions" aria-label="Eksport danych">
+      <nav class="header-actions" aria-label="Opcje aplikacji">
         <a class="quiet-link" href="/api/export.csv">Eksport CSV</a>
         <a class="quiet-link" href="/api/backup.sqlite3">Kopia bazy</a>
+        <select id="theme-select" class="theme-select" aria-label="Motyw kolorystyczny">
+          <option value="system">Motyw systemowy</option>
+          <option value="light">Motyw jasny</option>
+          <option value="dark">Motyw ciemny</option>
+        </select>
       </nav>
     </div>
   </header>
