@@ -30,6 +30,7 @@ let selectedSnapshot = null;
 let draftId = null;
 let editorEpoch = 0;
 let saving = false;
+let fetchingCovers = false;
 const MAX_PHOTOS = 4;
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 const MAX_TOTAL_PHOTO_BYTES = 31 * 1024 * 1024;
@@ -92,6 +93,7 @@ async function api(path, {method = "GET", body, signal} = {}) {
 }
 
 function renderCollection() {
+    $("fetch-covers").disabled = fetchingCovers || !collection.some(item => item.kind === "game" && !item.cover_path);
     const owned = collection.filter(item => item.status === "owned");
     $("owned-count").textContent = owned.length;
     $("game-count").textContent = owned.filter(item => item.kind === "game").length;
@@ -153,11 +155,38 @@ async function loadCollection() {
         collection = await api("/api/collection");
         renderCollection();
         notice("page-message");
+        return true;
     } catch (error) {
         notice("page-message", `Nie można wczytać kolekcji: ${error.message}`);
         $("result-count").textContent = "Nie udało się wczytać danych";
+        return false;
     }
 }
+
+$("fetch-covers").addEventListener("click", async () => {
+    const button = $("fetch-covers");
+    fetchingCovers = true;
+    button.disabled = true;
+    notice("page-message", "Szukanie brakujących okładek w katalogach…");
+    try {
+        const {saved, not_found, unsupported, unavailable, skipped} = await api("/api/collection/covers", {method: "POST", body: {}});
+        const updated = !saved && !skipped ? true : await loadCollection();
+        const summary = [
+            `Dodano okładki do ${saved} wydań.`,
+            not_found && `Brak dopasowania: ${not_found}.`,
+            unsupported && `Brak obsługiwanej platformy: ${unsupported}.`,
+            unavailable && `Niedostępne źródło: ${unavailable}.`,
+            skipped && `Wydania zmienione w trakcie: ${skipped}.`,
+            !updated && "Odśwież stronę, aby zobaczyć zmiany.",
+        ];
+        notice("page-message", summary.filter(Boolean).join(" "), saved > 0);
+    } catch (error) {
+        notice("page-message", `Nie udało się pobrać okładek. ${error.message}`);
+    } finally {
+        fetchingCovers = false;
+        button.disabled = !collection.some(item => item.kind === "game" && !item.cover_path);
+    }
+});
 
 function cancelLookup() {
     if (lookupController) lookupController.abort();

@@ -82,6 +82,8 @@ The app accepts up to four JPEG, PNG, or WebP photos per request, with a limit o
 
 ### Covers and hardware photos
 
+**Pobierz brakujące okładki** fills empty cover slots across the collection using the game title and platform. It uses GameTDB for PS3 and Libretro for supported platforms such as PS1, PS2, PSP and Wii. No API credentials are required. The artwork can come from another regional edition. Covers already saved to a release and photos uploaded for individual copies are preserved.
+
 Selecting an IGDB result with a cover fills in its cover URL. You can also paste a direct IGDB cover URL into **Adres okładki lub zdjęcia katalogowego** under **Więcej danych wydania** for an existing release. Adding or removing a cover changes the release shared by its copies. The app includes reference photos for selected hardware models and lists their sources and licences below the collection. Cards use category icons when artwork is unavailable.
 
 In a saved copy, **Użyj własnego zdjęcia** stores an EXIF-free JPEG thumbnail in SQLite and displays it on that copy's card. Removing it brings back the catalogue artwork. With IGDB configured, **Znajdź okładkę** also lets you fill in an existing release's cover without changing its identifiers.

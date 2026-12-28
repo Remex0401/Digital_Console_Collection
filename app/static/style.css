@@ -47,7 +47,8 @@ h1 { font-size: clamp(27px, 3vw, 36px); letter-spacing: -1.2px; line-height: 1.2
 .stat span { color: var(--muted); font-size: 13px; font-weight: 600; }
 .stat strong { font-size: 29px; font-weight: 690; letter-spacing: -.8px; font-variant-numeric: tabular-nums; }
 .collection-panel { padding: 23px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
-.collection-nav { display: flex; gap: 15px; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.collection-nav { display: flex; flex-wrap: wrap; gap: 15px; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.collection-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 h2 { font-size: 20px; letter-spacing: -.3px; }
 h3 { font-size: 15px; }
 .tabs { display: flex; align-items: center; padding: 4px; background: #edf1f3; gap: 3px; border-radius: 9px; }

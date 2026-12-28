@@ -308,7 +308,8 @@ class Database:
                 params.append(value)
         statement = """SELECT c.id, c.product_id, c.status, c.condition, c.purchase_price_grosz,
                           c.has_disc, c.has_box, c.has_manual, c.manual_not_applicable, c.from_bundle,
-                          p.title, p.kind, p.platform, p.edition, p.model_code, p.cover_path,
+                          p.title, p.kind, p.platform, p.edition, p.region, p.packaging_language,
+                          p.model_code, p.cover_path,
                           EXISTS (SELECT 1 FROM item_photos WHERE item_id=c.id) AS has_photo
                        FROM collection c JOIN products p ON c.product_id=p.id"""
         if conditions:
@@ -370,6 +371,18 @@ class Database:
 
     def update_product(self, product_id: int, changes: dict) -> bool:
         return self._update("products", product_id, fields(changes, PRODUCT_FIELDS))
+
+    def fill_missing_cover(self, game: dict, url: str) -> bool:
+        with self.connect() as connection:
+            result = connection.execute(
+                """UPDATE products SET cover_path=?, updated_at=CURRENT_TIMESTAMP
+                   WHERE id=? AND kind='game' AND title=? AND platform IS ? AND edition IS ?
+                     AND region IS ? AND packaging_language IS ? AND coalesce(cover_path, '')=''
+                     AND EXISTS (SELECT 1 FROM collection WHERE product_id=products.id)""",
+                (url, game["product_id"], game["title"], game["platform"], game["edition"],
+                 game["region"], game["packaging_language"]),
+            )
+            return result.rowcount == 1
 
     def _update(self, table: str, record_id: int, changes: dict) -> bool:
         if not changes:

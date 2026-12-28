@@ -18,7 +18,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from .artwork import IGDB_IMAGE_HOST, product_artwork
+from .artwork import GAMETDB_IMAGE_HOST, IGDB_IMAGE_HOST, LIBRETRO_IMAGE_HOST, product_artwork
+from .covers import find_covers
 from .db import CatalogConflict, Database
 from .catalog import barcode_reference, catalog_lookup, disc_references, model_reference
 from .lookup import LookupInput, title_key
@@ -74,7 +75,11 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = f"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; img-src 'self' data: blob: {IGDB_IMAGE_HOST}; style-src 'self'; script-src 'self'"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; "
+            f"img-src 'self' data: blob: {IGDB_IMAGE_HOST} {GAMETDB_IMAGE_HOST} {LIBRETRO_IMAGE_HOST}; "
+            "style-src 'self'; script-src 'self'"
+        )
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -104,6 +109,19 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         return [dict(item, image_url=f"/api/collection/{item['id']}/photo", image_kind="own")
                 if item["has_photo"] else product_artwork(item)
                 for item in database().list_items(query=query, platform=platform, kind=kind or "", status=status or "")]
+
+    @app.post("/api/collection/covers")
+    def fill_covers():
+        db = database()
+        games = {item["product_id"]: item for item in db.list_items(kind="game") if not item["cover_path"]}
+        summary = {"saved": 0, "not_found": 0, "unsupported": 0, "unavailable": 0, "skipped": 0}
+        if games:
+            with httpx.Client(timeout=5) as client:
+                for game, url, state in find_covers(client, games.values()):
+                    if url:
+                        state = "saved" if db.fill_missing_cover(game, url) else "skipped"
+                    summary[state] += 1
+        return summary
 
     @app.get("/api/collection/{item_id}")
     def get_item(item_id: int):

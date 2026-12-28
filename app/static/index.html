@@ -35,7 +35,10 @@
     <div id="page-message" class="notice" role="status" hidden></div>
     <section class="collection-panel" aria-labelledby="collection-heading">
       <div class="collection-nav">
-        <h2 id="collection-heading">Egzemplarze</h2>
+        <div class="collection-actions">
+          <h2 id="collection-heading">Egzemplarze</h2>
+          <button type="button" class="secondary" id="fetch-covers" disabled>Pobierz brakujące okładki</button>
+        </div>
         <div class="tabs" role="group" aria-label="Status kolekcji">
           <button type="button" class="tab active" data-status="" aria-pressed="true">Wszystkie</button>
           <button type="button" class="tab" data-status="owned" aria-pressed="false">Posiadane</button>
@@ -59,7 +62,7 @@
     <details id="draft-panel" class="collection-panel" hidden><summary id="draft-summary">Do uzupełnienia</summary><div id="draft-list" class="lookup-results"></div></details>
     <details class="artwork-credits">
       <summary>Źródła zdjęć i okładek</summary>
-      <p>Okładki gier pochodzą z <a href="https://www.igdb.com/">IGDB</a>. Zdjęcia sprzętu są poglądowe i zostały zmniejszone.</p>
+      <p>Okładki gier pochodzą z <a href="https://www.igdb.com/">IGDB</a>, <a href="https://www.gametdb.com/">GameTDB</a> i <a href="https://github.com/libretro-thumbnails/libretro-thumbnails">Libretro</a>. Okładka może pochodzić z innego wydania regionalnego. Zdjęcia sprzętu są poglądowe i zostały zmniejszone.</p>
       <ul>
         <li>Evan-Amos, domena publiczna. <a href="https://commons.wikimedia.org/wiki/File:PlayStation-with-DualShock.png">PlayStation</a>, <a href="https://commons.wikimedia.org/wiki/File:PS3-slim-console.png">PS3 Slim</a>, <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-Move-Controller.png">PlayStation Move</a> i <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-3-PS-Move-Sharp-Shooter.jpg">Sharp Shooter</a>.</li>
         <li>Kskhh, <a href="https://commons.wikimedia.org/wiki/File:Sony_PlayStation_4_Slim.jpg">PS4 Slim</a> oraz Osh33m, <a href="https://commons.wikimedia.org/wiki/File:PlayStation_5_and_DualSense.jpg">PS5 i DualSense</a>. Miniatury udostępniono na licencji <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
