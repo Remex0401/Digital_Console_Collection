@@ -19,11 +19,11 @@ chmod 640 /etc/gamevault/htpasswd
 
 Keep `APP_BIND=127.0.0.1` in `.env`. Set `GATEWAY_BIND` to the private interface used by the HTTPS proxy. Use `docker compose up -d --build --wait gamevault gateway` for deployments, including after a restore. Check `docker compose ps` to confirm that only the gateway publishes a host port. For password changes, run `htpasswd -B /etc/gamevault/htpasswd gamevault`, reapply the file ownership and mode above, then recreate the gateway so the bind mount uses the new file.
 
-The gallery at `/` and the wishlist at `/wishlist` are both public. Each list shows a release once. Use **Kopiuj link** on the wishlist to share its permanent URL. Visitors can see titles, platforms, product types and artwork. Wishlist cards also show the packaging language and full offer URLs, including query parameters. Use public product links only. Moving a copy to the collection hides its links from the gallery but retains them for editing and CSV export.
+The gallery at `/` and the wishlist at `/wishlist` are both public. Each list shows a release once. Use **Copy link** on the wishlist to share its permanent URL. Visitors can see titles, platforms, product types and artwork. Wishlist cards also show the packaging language and full offer URLs, including query parameters. Use public product links only. Moving a copy to the collection hides its links from the gallery but retains them for editing and CSV export.
 
 Photos uploaded to a saved item appear automatically as public thumbnails of up to 480 pixels on the longest side. This applies to every product type in the collection and wishlist. They take priority over catalogue artwork. Changing or removing a photo invalidates its previous public URL. Scan previews in unfinished drafts are part of the private admin workflow.
 
-After deployment, verify that anonymous GET requests to `/`, `/wishlist`, `/api/gallery`, `/api/gallery?status=wishlist`, public `/api/gallery/covers/{token}` thumbnails and the gallery assets return 200. Expect 401 for `/admin`, all other API routes (including CSV and SQLite) and all writes. Use **Zaloguj** to open the full application over HTTPS. Browsers can cache Basic Auth credentials. **Podgląd publiczny** changes views without signing out. On a shared device, use a private browser session and close all private windows afterwards.
+After deployment, verify that anonymous GET requests to `/`, `/wishlist`, `/api/gallery`, `/api/gallery?status=wishlist`, public `/api/gallery/covers/{token}` thumbnails and the gallery assets return 200. Expect 401 for `/admin`, all other API routes (including CSV and SQLite) and all writes. Use **Sign in** to open the full application over HTTPS. Browsers can cache Basic Auth credentials. **Public view** changes views without signing out. On a shared device, use a private browser session and close all private windows afterwards.
 
 ## Upgrades
 
@@ -42,7 +42,7 @@ Verify the [anonymous access checks](../SECURITY.md#verification) and sign in ov
 
 ## Back up and restore
 
-Open **Ustawienia** and select **Kopia bazy SQLite** to download a consistent SQLite snapshot, including transactions committed to the WAL. The backup contains private collection data, including any saved serial numbers. It includes cover URLs, pending drafts, and photos explicitly saved to copies. Scan originals are discarded after processing. Saving an unfinished scan as a draft can retain a cropped barcode preview. The CSV export includes offer URLs in a JSON array and cannot restore a database.
+Open **Settings** and select **Back up SQLite database** to download a consistent SQLite snapshot, including transactions committed to the WAL. The backup contains private collection data, including any saved serial numbers. It includes cover URLs, pending drafts, and photos explicitly saved to copies. Scan originals are discarded after processing. Saving an unfinished scan as a draft can retain a cropped barcode preview. The CSV export includes offer URLs in a JSON array and cannot restore a database.
 
 ### Daily encrypted backups
 

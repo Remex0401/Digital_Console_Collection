@@ -1,4 +1,4 @@
-"""Run the initial reference cases against real configured services."""
+"""Run user-supplied cases against configured services."""
 
 import argparse
 import json
@@ -43,9 +43,7 @@ def evaluate(result: dict, expected: dict) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pomiar skuteczności resolvera na danych referencyjnych.")
-    parser.add_argument(
-        "--cases", type=Path, default=Path(__file__).resolve().parents[1] / "tests" / "reference_cases.json"
-    )
+    parser.add_argument("--cases", type=Path, required=True, help="Plik JSON z przypadkami testowymi.")
     parser.add_argument("--gamevault-url", help="Adres aplikacji, której trasę /api/lookup ma mierzyć test.")
     parser.add_argument("--online", action="store_true", help="Włącz źródła online w próbie /api/lookup.")
     service_arguments(parser)

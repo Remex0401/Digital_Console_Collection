@@ -1,6 +1,5 @@
 """Exercise the browser against a disposable server. Run from the repository root."""
 
-import argparse
 import socket
 import tempfile
 import threading
@@ -37,36 +36,49 @@ def local_server(directory):
             thread.join(5)
 
 
-def exercise(page, base, directory, screenshot):
+def exercise(page, base, directory):
     db = Database(directory / "gamevault.sqlite3")
-    for title, platform, model, kind in [
-        ("PlayStation", "PS1", "SCPH-7502", "console"),
-        ("PlayStation 3 Slim", "PS3", "CECH-2004A", "console"),
-        ("PlayStation 4 Slim", "PS4", "CUH-2016B", "console"),
-        ("PlayStation 5", "PS5", "CFI-1016A", "console"),
-        ("PlayStation Move", "PS3", "CECH-ZCM1E", "accessory"),
-        ("Sharp Shooter", "PS3", "CECHY-AZRA1E", "accessory"),
-    ]:
-        db.add_item({}, product={"kind": kind, "title": title, "platform": platform, "model_code": model})
-
     page.goto(base + "/admin")
     cards = page.locator(".item-card")
-    expect(page.locator(".thumbnail-loaded")).to_have_count(6)
-    if screenshot:
-        page.evaluate("document.fonts.ready")
-        page.screenshot(path=screenshot)
+    expect(page.locator("#empty-state")).to_be_visible()
+    expect(cards).to_have_count(0)
+    expect(page.locator("#start-scan")).to_have_text("Skanuj kod")
+    page.click("#open-settings")
+    page.select_option("#language-select", "en")
+    expect(page.locator("html")).to_have_attribute("lang", "en")
+    expect(page.locator("#start-scan")).to_have_text("Scan code")
+    page.click("#start-scan")
+    page.select_option("#lookup-type", "gtin")
+    page.fill("#lookup-value", "711719221920")
+    page.click("#lookup-local")
+    expect(page.locator("#lookup-results")).to_contain_text("Code not found in your catalogue.")
+    page.click("#cancel-editor")
+    db.add_item({}, product={"kind": "console", "title": "Lista życzeń", "platform": "PS3"})
+    page.reload()
+    expect(cards.first.locator(".card-title")).to_have_text("Lista życzeń")
+    expect(cards.first.locator(".card-meta")).to_have_text("Console")
+    cards.first.click()
+    expect(page.locator("#choose-own-photo")).to_be_visible()
+    photo = directory / "photo.png"
+    Image.new("RGB", (32, 32), "blue").save(photo)
+    page.set_input_files("#own-photo-input", photo)
+    expect(page.locator("#remove-own-photo")).to_be_visible()
+    page.goto(base + "/")
+    expect(page.locator(".thumbnail-loaded")).to_have_count(1)
+    expect(page.locator("#collection-heading")).to_have_text("My collection")
     game = {"kind": "game", "platform": "PS2", "title": "Sample Game", "packaging_language": "Polski"}
     item = db.add_item({}, product=game)
     db.add_item({"from_bundle": True}, product={**game, "title": "Bundle copy"})
     db.add_item({"barcode_not_applicable": True}, product={**game, "title": "No barcode"})
     db.add_item({"status": "wishlist"}, product={**game, "title": "Wish"})
     page.set_viewport_size({"width": 390, "height": 844})
-    page.reload()
-    expect(cards).to_have_count(10)
+    page.goto(base + "/admin")
+    expect(cards).to_have_count(5)
     page.locator('[data-view="review"]').click()
     page.select_option("#filter-review", "barcode")
     expect(cards).to_have_count(1)
     cards.first.click()
+    expect(page.locator("#scan-existing")).to_be_visible()
     code = zxingcpp.create_barcode("711719221920", zxingcpp.BarcodeFormat.UPCA)
     image = zxingcpp.write_barcode_to_image(code, scale=4)
     path = directory / "code.png"
@@ -79,7 +91,7 @@ def exercise(page, base, directory, screenshot):
     page.click("#save-item")
     expect(page.locator("#editor")).to_be_hidden()
     expect(cards).to_have_count(0)
-    assert len(db.list_items()) == 10
+    assert len(db.list_items()) == 5
     assert db.find_identifier("gtin", "0711719221920")[0]["identifier_verified"]
 
     page.locator('[data-view="wishlist"]').click()
@@ -96,20 +108,54 @@ def exercise(page, base, directory, screenshot):
     page.select_option("#filter-offers", "linked")
     expect(cards).to_have_count(1)
     expect(cards.first.locator("a")).to_have_attribute("href", "https://shop.example/games/1")
+    expect(page.locator("#collection-heading")).to_have_text("Wishlist")
+    expect(cards.first).to_contain_text("Packaging language: Polish")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.select_option("#language-select", "pl")
+    expect(page.locator("html")).to_have_attribute("lang", "pl")
+    expect(cards.first).to_contain_text("Język opakowania: Polski")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
+def exercise_demo(page):
+    requests = []
+    page.on(
+        "request",
+        lambda request: requests.append(request.url) if request.url.startswith(("http:", "https:")) else None,
+    )
+    page.goto((Path(__file__).resolve().parents[1] / "demo" / "index.html").as_uri())
+    cards = page.locator("article:visible")
+    expect(cards).to_have_count(3)
+    expect(page.locator("article svg")).to_have_count(3)
+    expect(page.locator("h1")).to_have_text("My collection")
+    page.fill("#search", "apex")
+    expect(cards).to_have_count(1)
+    page.select_option("#platform", "PS4")
+    expect(page.locator("#empty")).to_be_visible()
+    page.fill("#search", "")
+    expect(cards).to_have_count(1)
+    page.select_option("#language", "pl")
+    page.select_option("#theme", "dark")
+    expect(page.locator("#count")).to_have_text("Wyniki: 1 z 3")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    page.select_option("#platform", "")
+    page.set_viewport_size({"width": 360, "height": 760})
+    expect(cards).to_have_count(3)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert not requests, requests
+
+
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--screenshot", type=Path)
-    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp, local_server(temp) as base, sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome")
-        page = browser.new_page(viewport={"width": 1390, "height": 680}, color_scheme="dark")
+        page = browser.new_page(locale="pl-PL", viewport={"width": 1390, "height": 680}, color_scheme="dark")
         page.set_default_timeout(6000)
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        exercise(page, base, Path(temp), args.screenshot)
+        exercise(page, base, Path(temp))
+        preview = browser.new_page(locale="en-US", color_scheme="light")
+        preview.on("pageerror", lambda error: errors.append(str(error)))
+        exercise_demo(preview)
         browser.close()
         assert not errors, errors
     print("Browser checks passed")

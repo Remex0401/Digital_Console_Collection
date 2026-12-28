@@ -1,16 +1,20 @@
 import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from app.benchmark import evaluate
-from app.lookup import LookupInput
+from app.benchmark import evaluate, main
 
 
 class BenchmarkTests(unittest.TestCase):
-    def test_reference_input_is_valid(self):
-        cases = json.loads((Path(__file__).parent / "reference_cases.json").read_text(encoding="utf-8"))
-        for case in cases:
-            LookupInput(**case["request"])
+    def test_custom_cases_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.json"
+            path.write_text("[]", encoding="utf-8")
+            with patch("sys.argv", ["benchmark", "--cases", str(path)]), patch("builtins.print") as output:
+                main()
+            self.assertEqual(json.loads(output.call_args.args[0])["total"], 0)
 
     def test_distinguishes_unavailable_services(self):
         self.assertEqual(

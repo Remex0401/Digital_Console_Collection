@@ -8,9 +8,10 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script src="/theme.js?v=3"></script>
   <link rel="stylesheet" href="/fonts/fonts.css">
-  <link rel="stylesheet" href="/style.css?v=7">
-  <script src="/cards.js?v=7" defer></script>
-  <script src="/gallery.js?v=9" defer></script>
+  <link rel="stylesheet" href="/style.css?v=9">
+  <script src="/lang.js?v=1" defer></script>
+  <script src="/cards.js?v=9" defer></script>
+  <script src="/gallery.js?v=10" defer></script>
 </head>
 <body class="gallery">
   <header class="gallery-header">
@@ -60,7 +61,7 @@
       </div>
     </section>
     <footer>
-      <button class="text-button" id="open-about" aria-haspopup="dialog">O stronie</button>
+      <select id="language-select" aria-label="Język interfejsu"><option value="pl" lang="pl">Polski</option><option value="en" lang="en">English</option></select>
       <select id="theme-select" aria-label="Motyw">
         <option value="system">Motyw systemowy</option>
         <option value="light">Motyw jasny</option>
@@ -68,17 +69,5 @@
       </select>
     </footer>
   </main>
-  <dialog id="about" aria-labelledby="about-heading" class="info-dialog">
-    <form method="dialog" class="dialog-header"><h2 id="about-heading">O stronie</h2><button class="close-button" aria-label="Zamknij">×</button></form>
-    <div class="artwork-credits">
-      <h3>Źródła zdjęć i okładek</h3>
-      <p>Okładki gier pochodzą z <a href="https://www.igdb.com/">IGDB</a>, <a href="https://www.gametdb.com/">GameTDB</a> i <a href="https://github.com/libretro-thumbnails/libretro-thumbnails">Libretro</a>. Okładka może pochodzić z innego wydania regionalnego. Zdjęcia sprzętu są poglądowe i zostały zmniejszone.</p>
-      <ul>
-        <li>Evan-Amos, domena publiczna. <a href="https://commons.wikimedia.org/wiki/File:PlayStation-with-DualShock.png">PlayStation</a>, <a href="https://commons.wikimedia.org/wiki/File:PS3-slim-console.png">PS3 Slim</a>, <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-Move-Controller.png">PlayStation Move</a> i <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-3-PS-Move-Sharp-Shooter.jpg">Sharp Shooter</a>.</li>
-        <li>Kskhh, <a href="https://commons.wikimedia.org/wiki/File:Sony_PlayStation_4_Slim.jpg">PS4 Slim</a> oraz Osh33m, <a href="https://commons.wikimedia.org/wiki/File:PlayStation_5_and_DualSense.jpg">PS5 i DualSense</a>. Miniatury udostępniono na licencji <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
-      </ul>
-      <p>Inter i Space Grotesk · <a href="/fonts/OFL.txt">Autorzy i licencja SIL OFL</a></p>
-    </div>
-  </dialog>
 </body>
 </html>

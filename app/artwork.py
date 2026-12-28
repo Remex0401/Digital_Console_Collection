@@ -1,7 +1,6 @@
-"""Reference photos and safe cover URLs for catalog entries."""
+"""Validate game cover URLs. Uploaded photos are stored separately in SQLite."""
 
 import re
-from pathlib import Path
 
 IGDB_IMAGE_HOST = "https://images.igdb.com"
 GAMETDB_IMAGE_HOST = "https://art.gametdb.com"
@@ -14,16 +13,6 @@ LIBRETRO_COVERS = re.compile(
     re.escape(LIBRETRO_IMAGE_HOST) + r"/libretro-thumbnails/[A-Za-z0-9_-]+/master/Named_Boxarts/"
     r"(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+\.png"
 )
-MODEL_PHOTOS = {
-    "SCPH7502": "ps1",
-    "CECH2004A": "ps3-slim",
-    "CECHZCM1E": "ps-move",
-    "CUH2016B": "ps4-slim",
-    "CFI1016A": "ps5-disc",
-    "CECHYAZRA1E": "sharp-shooter",
-}
-MODEL_PHOTO_DIR = Path(__file__).parent / "static" / "images" / "models"
-MODEL_PHOTO_URLS = {f"/images/models/{asset}.webp" for asset in MODEL_PHOTOS.values()}
 
 
 def igdb_cover(image_id):
@@ -33,10 +22,8 @@ def igdb_cover(image_id):
 
 
 def validate_cover(value):
-    if value is not None and value not in MODEL_PHOTO_URLS and not is_catalog_cover(value):
-        raise ValueError(
-            "Podaj bezpośredni adres okładki z IGDB, GameTDB, Libretro lub zdjęcia z lokalnego katalogu."
-        )
+    if value is not None and not is_catalog_cover(value):
+        raise ValueError("Podaj bezpośredni adres okładki z IGDB, GameTDB lub Libretro.")
     return value
 
 
@@ -50,10 +37,7 @@ def product_artwork(product):
     cover = product.get("cover_path")
     if is_catalog_cover(cover):
         return dict(product, image_url=cover, image_kind="cover")
-    if isinstance(cover, str) and cover in MODEL_PHOTO_URLS and (MODEL_PHOTO_DIR / Path(cover).name).is_file():
-        return dict(product, image_url=cover, image_kind="reference")
-    model = re.sub(r"[^A-Z0-9]", "", (product.get("model_code") or "").upper())
-    asset = MODEL_PHOTOS.get(model)
-    if product.get("kind") in ("console", "accessory") and asset and (MODEL_PHOTO_DIR / f"{asset}.webp").is_file():
-        return dict(product, image_url=f"/images/models/{asset}.webp", image_kind="reference")
+    if isinstance(cover, str) and cover.startswith("/images/models/"):
+        # Older installations may still have paths to discontinued sample assets.
+        return dict(product, cover_path=None, image_url=None, image_kind=None)
     return dict(product, image_url=None, image_kind=None)

@@ -8,9 +8,10 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <script src="/theme.js?v=3"></script>
   <link rel="stylesheet" href="/fonts/fonts.css">
-  <link rel="stylesheet" href="/style.css?v=7">
-  <script src="/cards.js?v=7" defer></script>
-  <script src="/app.js?v=10" defer></script>
+  <link rel="stylesheet" href="/style.css?v=9">
+  <script src="/lang.js?v=1" defer></script>
+  <script src="/cards.js?v=9" defer></script>
+  <script src="/app.js?v=12" defer></script>
 </head>
 <body>
   <header class="sidebar">
@@ -79,29 +80,17 @@
         <button id="empty-add" class="secondary">Dodaj egzemplarz</button>
       </div>
     </section>
-    <footer><button class="text-button" id="open-about" aria-haspopup="dialog">O stronie</button></footer>
   </main>
   <dialog id="settings" aria-labelledby="settings-heading" class="info-dialog">
     <form method="dialog" class="dialog-header"><h2 id="settings-heading">Ustawienia</h2><button class="close-button" aria-label="Zamknij">×</button></form>
     <div class="dialog-body">
+      <label><span>Język interfejsu</span><select id="language-select" aria-label="Język interfejsu"><option value="pl" lang="pl">Polski</option><option value="en" lang="en">English</option></select></label>
       <label><span>Motyw</span><select id="theme-select">
         <option value="system">Systemowy</option><option value="light">Jasny</option><option value="dark">Ciemny</option>
       </select></label>
       <h3>Eksport i kopie</h3>
       <p class="hint">Pliki zawierają prywatne dane kolekcji, w tym ceny i numery seryjne.</p>
       <div class="lookup-actions"><a class="secondary" href="/api/export.csv">Eksport CSV</a><a class="secondary" href="/api/backup.sqlite3">Kopia bazy SQLite</a></div>
-    </div>
-  </dialog>
-  <dialog id="about" aria-labelledby="about-heading" class="info-dialog">
-    <form method="dialog" class="dialog-header"><h2 id="about-heading">O stronie</h2><button class="close-button" aria-label="Zamknij">×</button></form>
-    <div class="artwork-credits">
-      <h3>Źródła zdjęć i okładek</h3>
-      <p>Okładki gier pochodzą z <a href="https://www.igdb.com/">IGDB</a>, <a href="https://www.gametdb.com/">GameTDB</a> i <a href="https://github.com/libretro-thumbnails/libretro-thumbnails">Libretro</a>. Okładka może pochodzić z innego wydania regionalnego. Zdjęcia sprzętu są poglądowe i zostały zmniejszone.</p>
-      <ul>
-        <li>Evan-Amos, domena publiczna. <a href="https://commons.wikimedia.org/wiki/File:PlayStation-with-DualShock.png">PlayStation</a>, <a href="https://commons.wikimedia.org/wiki/File:PS3-slim-console.png">PS3 Slim</a>, <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-Move-Controller.png">PlayStation Move</a> i <a href="https://commons.wikimedia.org/wiki/File:Sony-PlayStation-3-PS-Move-Sharp-Shooter.jpg">Sharp Shooter</a>.</li>
-        <li>Kskhh, <a href="https://commons.wikimedia.org/wiki/File:Sony_PlayStation_4_Slim.jpg">PS4 Slim</a> oraz Osh33m, <a href="https://commons.wikimedia.org/wiki/File:PlayStation_5_and_DualSense.jpg">PS5 i DualSense</a>. Miniatury udostępniono na licencji <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
-      </ul>
-      <p>Inter i Space Grotesk · <a href="/fonts/OFL.txt">Autorzy i licencja SIL OFL</a></p>
     </div>
   </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
@@ -163,7 +152,7 @@
               <label><span>Rok wydania</span><input name="release_year" type="number" min="1950" max="2100" step="1"></label>
               <label><span>Wydawca</span><input name="publisher" maxlength="160"></label>
               <label><span>Fabryczna pamięć (GB)</span><input name="factory_storage_gb" type="number" min="0" max="2147483647" step="1"></label>
-              <label class="wide"><span>Adres okładki lub zdjęcia katalogowego</span><input name="cover_path" inputmode="url" maxlength="300" autocomplete="off" placeholder="https://images.igdb.com/…"></label>
+              <label class="wide"><span>Adres okładki gry</span><input name="cover_path" inputmode="url" maxlength="300" autocomplete="off" placeholder="https://images.igdb.com/…"></label>
               <input name="igdb_id" type="hidden">
             </div></details>
             <div class="subheading"><h3>Identyfikatory produktu</h3><button id="add-identifier" type="button" class="text-button">+ Dodaj kod</button></div>
@@ -227,7 +216,7 @@
             <div id="valuation-results" class="lookup-results"></div>
           </section>
         </div>
-        <section id="sources-section" hidden><h3>Źródła</h3><ul id="selected-sources" class="source-list"></ul></section>
+        <details id="sources-section" class="advanced" hidden><summary>Źródła danych wydania</summary><ul id="selected-sources" class="source-list"></ul></details>
       </div>
       <footer class="dialog-footer"><div class="edit-actions"><button id="delete-item" class="danger-text" type="button" hidden>Usuń</button><button id="copy-item" class="text-button" type="button" hidden>Dodaj kopię</button><button id="own-item" class="secondary" type="button" hidden>Już mam</button></div><div class="save-actions"><button id="cancel-editor" class="secondary" type="button">Anuluj</button><button id="step-back" class="secondary" type="button">Wstecz</button><button id="step-next" class="primary" type="button">Dalej</button><button id="save-next" class="secondary" type="submit">Zapisz i skanuj następny</button><button id="save-item" class="primary" type="submit">Zapisz egzemplarz</button></div></footer>
     </form>

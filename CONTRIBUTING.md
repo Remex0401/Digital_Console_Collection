@@ -11,7 +11,7 @@ By submitting a code contribution, you agree to make it available under the proj
 | `app/catalog.py`, `app/identifiers.py` | Reference matches, online results and GTIN validation |
 | `app/vision.py`, `app/ollama.py` | Local barcode decoding and optional label recognition |
 | `app/artwork.py`, `app/covers.py` | Artwork host restrictions and release matching |
-| `app/static/` | Polish UI, shared cards and themes |
+| `app/static/` | English and Polish UI, shared cards and themes |
 | `deploy/` | Access gateway, encrypted backup script and systemd units |
 
 A release can have multiple copies. A change to a release affects every copy. Keep copy-specific data out of public responses. Add a regression test for changes to permissions, identification or migrations. Use fictional data and mocked providers in tests.
@@ -51,7 +51,7 @@ python -m tests.browser_smoke
 for script in app/static/*.js; do node --check "$script"; done
 ```
 
-Use `python -m tests.browser_smoke --screenshot guide/preview.png` to refresh the README screenshot with sample hardware. On Linux, run `bash tests/stack.sh` with Docker Compose, OpenSSL, age and flock installed. The test creates a short-lived internal network and a separate volume. It checks anonymous and authenticated access, encrypts and decrypts a test backup and removes its own stack.
+On Linux, run `bash tests/stack.sh` with Docker Compose, OpenSSL, age and flock installed. The test creates a short-lived internal network and a separate volume. It checks anonymous and authenticated access, encrypts and decrypts a test backup and removes its own stack.
 
 ## Release checks
 
@@ -76,9 +76,7 @@ In the experimental CLI, `exact` means a source contains the identifier and supp
 After configuring the services, run the experimental resolver benchmark.
 
 ```bash
-python -m app.benchmark --ollama-url http://OLLAMA_IP:11434
+python -m app.benchmark --cases /path/to/cases.json --ollama-url http://OLLAMA_IP:11434
 ```
 
-The benchmark uses ten public cases in `tests/reference_cases.json`. It reports title and platform matches, confirmed models, incorrect results, missed matches, service failures, median latency, and 95th-percentile latency.
-
-Measure the same route as the web app with `python -m app.benchmark --gamevault-url http://127.0.0.1:8000`. Add `--online` to include configured providers. Use `--cases` with a reviewed fixture to measure regional and disc-code matches.
+Supply your own JSON array of test cases. Each case has a request and an expected result with kind, platform and acceptable titles. Keep any personal fixtures outside the repository. To benchmark the local HTTP route, replace the Ollama option with `--gamevault-url http://127.0.0.1:8000`. Add `--online` to include configured providers.

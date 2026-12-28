@@ -2,7 +2,7 @@
 
 const $ = id => document.getElementById(id);
 
-const kindNames = {game: "Gra", console: "Konsola", accessory: "Akcesorium", bundle: "Zestaw"};
+const kindNames = {game: t("Gra"), console: t("Konsola"), accessory: t("Akcesorium"), bundle: t("Zestaw")};
 
 function node(tag, className = "", text = "") {
     const element = document.createElement(tag);
@@ -35,7 +35,6 @@ function thumbnail(product) {
             image.remove();
         }, {once: true});
         image.src = product.image_url;
-        if (product.image_kind === "reference") frame.title = "Zdjęcie poglądowe sprzętu";
         frame.append(image);
     }
     return frame;
@@ -45,7 +44,7 @@ function collectionCard(item, metadata, onEdit) {
     const card = node(onEdit ? "button" : "article", "item-card");
     if (onEdit) {
         card.type = "button";
-        card.setAttribute("aria-label", `Edytuj ${item.title}`);
+        card.setAttribute("aria-label", t("Edytuj {0}", item.title));
         card.addEventListener("click", onEdit);
     }
     const info = node("div", "card-info");
@@ -58,7 +57,7 @@ function collectionCard(item, metadata, onEdit) {
 
 function packagingLanguage(value) {
     const text = value?.trim() || "";
-    return /^(pl|polski|polska|polish)$/i.test(text) ? "Polski" : text;
+    return /^(pl|polski|polska|polish)$/i.test(text) ? "Polski" : preset(text, packagingLanguages, "pl");
 }
 
 function matchesPackaging(item) {
@@ -75,15 +74,15 @@ function matchesOffers(count) {
 function updateFilters(items) {
     const platform = $("filter-platform");
     const previous = platform.value;
-    const platforms = [...new Set(items.map(item => item.platform).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pl"));
-    platform.replaceChildren(new Option("Platforma", ""), ...platforms.map(value => new Option(value, value)));
+    const platforms = [...new Set(items.map(item => item.platform).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale));
+    platform.replaceChildren(new Option(t("Platforma"), ""), ...platforms.map(value => new Option(value, value)));
     if (platforms.includes(previous)) platform.value = previous;
     const language = $("filter-language");
     const selected = language.value;
-    const languages = new Set(items.map(item => packagingLanguage(item.packaging_language)).filter(Boolean));
-    language.replaceChildren(new Option("Język opakowania", ""), new Option("Nieustalony", "unknown"),
-        ...[...languages].sort((a, b) => a.localeCompare(b, "pl")).map(text => new Option(text, "lang:" + text)));
-    if (selected === "unknown" || languages.has(selected.slice(5))) language.value = selected;
+    const packagingOptions = new Set(items.map(item => packagingLanguage(item.packaging_language)).filter(Boolean));
+    language.replaceChildren(new Option(t("Język opakowania"), ""), new Option(t("Nieustalony"), "unknown"),
+        ...[...packagingOptions].sort((a, b) => a.localeCompare(b, locale)).map(text => new Option(preset(text, packagingLanguages), "lang:" + text)));
+    if (selected === "unknown" || packagingOptions.has(selected.slice(5))) language.value = selected;
 }
 
 function bindFilters(render) {
@@ -99,7 +98,6 @@ function bindFilters(render) {
             render();
         });
     }
-    $("open-about").addEventListener("click", () => $("about").showModal());
 }
 
 function selectedKind() {
@@ -110,8 +108,8 @@ $("copy-wishlist").addEventListener("click", async () => {
     const url = new URL("/wishlist", location.origin).href;
     try {
         await navigator.clipboard.writeText(url);
-        notice("page-message", "Skopiowano publiczny link do listy życzeń.", true);
+        notice("page-message", t("Skopiowano publiczny link do listy życzeń."), true);
     } catch {
-        window.prompt("Skopiuj publiczny link do listy życzeń", url);
+        window.prompt(t("Skopiuj publiczny link do listy życzeń"), url);
     }
 });

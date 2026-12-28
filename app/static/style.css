@@ -179,9 +179,6 @@ button.item-card:hover { box-shadow: 0 0 0 2px var(--card-hover); }
 .info-dialog .dialog-header { align-items: center; }
 .info-dialog a.secondary { padding: 10px 14px; text-decoration: none; border-radius: 8px; }
 .info-dialog label { margin-bottom: 22px; }
-.artwork-credits { padding: 20px; color: var(--muted); }
-.artwork-credits h3 { margin-bottom: 10px; color: var(--ink); }
-.artwork-credits a { color: var(--accent); }
 .empty-state { background: var(--subtle); border: 1px dashed var(--control-border); border-radius: 10px; text-align: center; padding: 50px 20px; }
 .empty-state strong { font-size: 18px; }
 .empty-state p { margin: 7px 0 18px; color: var(--muted); }
@@ -262,7 +259,9 @@ body.gallery { display: block; }
 .gallery-header nav a[aria-current] { color: var(--accent); background: var(--accent-selected); }
 .gallery .login { padding: 11px 20px; font-weight: 600; text-decoration: none; border-radius: 10px; }
 .gallery #filter-query { flex: 0 1 380px; }
-.gallery #theme-select { width: auto; }
+.gallery footer { flex-wrap: wrap; }
+.gallery footer select { width: auto; }
+:lang(en) .thumbnail-error::after { content: "Image unavailable"; }
 @media (max-width: 890px) {
   body { display: block; }
   .sidebar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; position: static; min-height: 0; padding: 12px 16px; }

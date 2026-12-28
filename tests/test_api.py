@@ -18,6 +18,17 @@ from PIL import Image
 
 from app.main import create_app
 
+TEST_CODES = {
+    "05030917086922": (
+        {"title": "Example release", "platform": "PS3", "region": "Polska", "disc_code": "BLES-01034"},
+        {"title": "Example", "url": "https://example.test/release"},
+    ),
+    "00711719243168": (
+        {"title": "Sample Game", "platform": "PS3"},
+        {"title": "Example", "url": "https://example.test/game"},
+    ),
+}
+
 
 class APITests(unittest.TestCase):
     def setUp(self):
@@ -273,13 +284,17 @@ class APITests(unittest.TestCase):
 
     def test_copy_and_local_lookup(self):
         detail = self.add_game()
+        pid = detail["product"]["id"]
+        self.assertEqual(
+            self.client.post(f"/api/products/{pid}/gtin", json={"gtin": "5035224064908"}).status_code, 204
+        )
         with patch(
             "app.main.catalog_lookup", side_effect=AssertionError("Local match should not use external services")
         ):
             result = self.client.post("/api/lookup", json={"gtin": "5035224064908", "online": True})
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()["status"], "exact")
-        self.assertIn("Hintaseuranta", result.json()["local_candidates"][0]["reference_title"])
+        self.assertTrue(result.json()["local_candidates"][0]["identifier_verified"])
         product = result.json()["local_candidates"][0]
         self.assertEqual(product["id"], detail["product"]["id"])
         copy = self.client.post(
@@ -288,6 +303,7 @@ class APITests(unittest.TestCase):
         self.assertEqual(copy.status_code, 201, copy.text)
         self.assertEqual(len(self.client.get("/api/collection").json()), 2)
 
+    @patch.dict("app.catalog.GAME_BARCODES", TEST_CODES, clear=True)
     def test_unverified_gtin_allows_online_and_preserves_reference_conflict(self):
         response = self.client.post(
             "/api/collection",
@@ -310,7 +326,7 @@ class APITests(unittest.TestCase):
         lookup.assert_called_once()
         self.assertEqual(result["outcome"], "conflict")
         self.assertEqual(result["local_candidates"][0]["title"], "Błędne wydanie")
-        self.assertEqual(result["candidates"][0]["title"], "Call of Duty: Black Ops")
+        self.assertEqual(result["candidates"][0]["title"], "Example release")
 
     def test_move_gtin_without_adding_a_copy_and_keep_draft_atomic(self):
         gtin = "0045496900069"
@@ -376,11 +392,12 @@ class APITests(unittest.TestCase):
         self.assertEqual(self.client.delete(path).status_code, 200)
         self.assertEqual(self.client.get(path).status_code, 404)
 
+    @patch.dict("app.catalog.GAME_BARCODES", TEST_CODES, clear=True)
     def test_disc_reference_does_not_assign_a_regional_retail_barcode(self):
         data = self.client.post("/api/lookup", json={"disc_code": "BLES-01034"}).json()
         self.assertEqual(data["outcome"], "matched")
         result = data["candidates"][0]
-        self.assertEqual(result["title"], "Call of Duty: Black Ops")
+        self.assertEqual(result["title"], "Example release")
         self.assertIsNone(result["region"])
         self.assertNotIn("gtin", result)
 
@@ -588,7 +605,8 @@ class APITests(unittest.TestCase):
         self.assertEqual((result["scope"], result["outcome"]), ("local", "not_found"))
         self.assertEqual(self.client.post("/api/scan-barcodes", json={}).status_code, 415)
 
-    def test_confirmed_beyond_barcode_offers_a_form_candidate_offline(self):
+    @patch.dict("app.catalog.GAME_BARCODES", TEST_CODES, clear=True)
+    def test_configured_barcode_offers_a_form_candidate_offline(self):
         with patch("app.main.catalog_lookup", side_effect=AssertionError("Confirmed code should work offline")):
             for value in ("0711719243168", "711719243168"):
                 result = self.client.post("/api/lookup", json={"gtin": value, "online": True}).json()
@@ -597,10 +615,11 @@ class APITests(unittest.TestCase):
                 candidate = result["candidates"][0]
                 self.assertEqual(
                     (candidate["title"], candidate["platform"], candidate["kind"]),
-                    ("Beyond: Two Souls", "PS3", "game"),
+                    ("Sample Game", "PS3", "game"),
                 )
         self.assertEqual(self.client.get("/api/collection").json(), [])
 
+    @patch.dict("app.catalog.GAME_BARCODES", TEST_CODES, clear=True)
     def test_confirmed_regional_barcode_includes_release_details(self):
         code = "5030917086922"
         with patch("app.main.catalog_lookup", side_effect=AssertionError("Confirmed code should work offline")):
@@ -611,7 +630,7 @@ class APITests(unittest.TestCase):
         (candidate,) = result["candidates"]
         self.assertEqual(
             (candidate["title"], candidate["platform"], candidate["region"], candidate["disc_code"]),
-            ("Call of Duty: Black Ops", "PS3", "Polska", "BLES-01034"),
+            ("Example release", "PS3", "Polska", "BLES-01034"),
         )
         self.assertEqual(candidate["source_ids"], [result["sources"][0]["id"]])
         self.assertEqual((conflict["outcome"], conflict["candidates"]), ("conflict", []))
@@ -637,37 +656,57 @@ class APITests(unittest.TestCase):
                 "product": {"title": "Sony PlayStation 3 Slim", "kind": "console", "model_code": "CECH-2004A"},
             },
         ).json()["product"]
-        self.assertEqual(model["image_kind"], "reference")
-        image = self.client.get(model["image_url"])
-        self.assertEqual(image.status_code, 200)
-        self.assertEqual(image.headers["content-type"], "image/webp")
+        self.assertIsNone(model["image_kind"])
+        self.assertIsNone(model["image_url"])
 
-    def test_existing_product_can_use_a_bundled_reference_photo(self):
-        product = {"title": "PlayStation Move Sharp Shooter", "kind": "accessory", "platform": "PS3"}
+    def test_retired_images_are_not_served_or_accepted(self):
+        product = {"title": "Test controller", "kind": "accessory"}
         new_item = self.client.post("/api/collection", json={"product": product}).json()
         item_id = new_item["item"]["id"]
         photo = "/images/models/sharp-shooter.webp"
         result = self.client.patch(
             f"/api/collection/{item_id}", json={"product": {**product, "cover_path": photo}}
         )
-        self.assertEqual(result.status_code, 200, result.text)
-        self.assertEqual(result.json()["product"]["image_kind"], "reference")
-        self.assertEqual(self.client.get("/api/collection").json()[0]["image_url"], photo)
-        self.assertEqual(self.client.get(photo).headers["content-type"], "image/webp")
-        denied = self.client.patch(
-            f"/api/collection/{item_id}",
-            json={
-                "product": {**product, "cover_path": "/images/models/unlisted.webp"},
-            },
-        )
-        self.assertEqual(denied.status_code, 422)
+        self.assertEqual(result.status_code, 422)
+        self.assertEqual(self.client.get(photo).status_code, 404)
+        self.client.app.state.db.update_product(new_item["product"]["id"], {"cover_path": photo})
+        self.assertIsNone(self.client.get("/api/gallery").json()[0]["image_url"])
+        self.assertIsNone(self.client.get("/api/collection").json()[0]["cover_path"])
 
-    def test_reference_models_work_offline(self):
-        for code in ("SCPH-7502", "CECH-2004A", "CECH-ZCM1E", "CFI-1016A", "CUH-2016B", "CUH-ZDC1"):
-            query = code.replace("-", " ")
-            result = self.client.post("/api/lookup", json={"model_code": query}).json()
+    def test_optional_private_catalog(self):
+        from app.catalog import load_reference_catalog
+
+        self.assertEqual(load_reference_catalog(None), ({}, {}))
+        path = Path(self.temp.name) / "catalog.json"
+        path.write_text(
+            json.dumps(
+                {
+                    "models": {
+                        "TEST100": ["TEST-100", "Example device", "console", "PS3", "https://example.test"]
+                    },
+                    "game_barcodes": TEST_CODES,
+                }
+            ),
+            encoding="utf-8",
+        )
+        models, codes = load_reference_catalog(str(path))
+        self.assertEqual(codes["00711719243168"][0]["title"], "Sample Game")
+        with patch.dict("app.catalog.MODELS", models, clear=True):
+            result = self.client.post("/api/lookup", json={"model_code": "TEST 100"}).json()
             self.assertEqual(result["outcome"], "matched")
-            self.assertEqual(result["candidates"][0]["model_code"], code)
+            self.assertEqual(result["candidates"][0]["model_code"], "TEST-100")
+
+    def test_empty_install_and_cover_lookup_by_title(self):
+        for url in ("/api/collection", "/api/gallery", "/api/gallery?status=wishlist"):
+            self.assertEqual(self.client.get(url).json(), [])
+        url = "https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation_2/master/Named_Boxarts/Sample%20Game.png"
+        product = {"title": "Sample Game", "kind": "game", "platform": "PS2"}
+        self.assertEqual(self.client.post("/api/collection", json={"product": product}).status_code, 201)
+        with patch(
+            "app.covers.libretro_index", return_value={"sample game": [("europe", "Sample Game.png", url)]}
+        ):
+            self.assertEqual(self.client.post("/api/collection/covers", json={}).json()["saved"], 1)
+        self.assertEqual(self.client.get("/api/gallery").json()[0]["image_url"], url)
 
     def test_save_bundle_without_code_and_confirm_gtin_for_existing_release(self):
         bundle = self.client.post(

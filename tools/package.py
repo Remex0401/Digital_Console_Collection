@@ -13,12 +13,12 @@ ALLOWED = re.compile(
     r"(?:\.dockerignore|\.env\.example|\.gitattributes|\.gitignore|Dockerfile|compose\.yaml"
     r"|requirements(?:-dev)?\.txt|ruff\.toml"
     r"|(?:README|SECURITY|CONTRIBUTING|LICENSE)\.md|LICENSE"
-    r"|\.github/(?:workflows/test|dependabot)\.yml|guide/(?:[a-z-]+\.md|preview\.png)"
-    r"|app/(?:[a-z_]+\.py|reference_catalog\.json)"
+    r"|\.github/(?:workflows/test|dependabot)\.yml|guide/[a-z-]+\.md"
+    r"|demo/index\.html"
+    r"|app/[a-z_]+\.py"
     r"|app/static/(?:[a-z-]+\.(?:js|css|html)|favicon\.svg|fonts/(?:fonts\.css|OFL\.txt|[a-z0-9-]+\.woff2))"
-    r"|app/static/images/models/(?:ps1|ps3-slim|ps4-slim|ps5-disc|ps-move|sharp-shooter)\.webp"
     r"|deploy/(?:backup\.sh|gamevault-backup\.(?:service|timer)|compose\.auth\.yaml|nginx\.conf)"
-    r"|searxng/settings\.yml|tests/(?:[a-z_]+\.py|reference_cases\.json|stack\.sh)|tools/package\.py)"
+    r"|searxng/settings\.yml|tests/(?:[a-z_]+\.py|stack\.sh)|tools/package\.py)"
 )
 
 
@@ -27,7 +27,7 @@ def contents(name):
     if not ALLOWED.fullmatch(name) or file.is_symlink() or file.resolve() != file:
         raise SystemExit(f"Review unexpected release path: {name}")
     data = file.read_bytes()
-    if file.suffix in {".png", ".webp", ".woff2"}:
+    if file.suffix == ".woff2":
         return data
     text = data.decode("utf-8").replace("\r\n", "\n")
     if re.search(r"-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|AGE-SECRET-KEY-1[A-Z0-9]+", text):

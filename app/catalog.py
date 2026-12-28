@@ -22,28 +22,33 @@ from .lookup import (
     title_key,
 )
 
-with Path(os.getenv("REFERENCE_CATALOG_PATH") or Path(__file__).with_name("reference_catalog.json")).open(
-    encoding="utf-8"
-) as file:
-    _reference = json.load(file)
-MODELS = _reference["models"]
-GAME_BARCODES = _reference["game_barcodes"]
 
-for gtin in GAME_BARCODES:
-    if normalize_gtin(gtin) != gtin:
-        raise ValueError(f"Nieznormalizowany GTIN w katalogu referencyjnym ({gtin}).")
+def load_reference_catalog(path: str | None) -> tuple[dict, dict]:
+    """Only load reference data explicitly supplied by the operator."""
+    if not path:
+        return {}, {}
+    with Path(path).open(encoding="utf-8") as file:
+        reference = json.load(file)
+    barcodes = reference.get("game_barcodes", {})
+    for gtin in barcodes:
+        if normalize_gtin(gtin) != gtin:
+            raise ValueError(f"Nieznormalizowany GTIN w katalogu referencyjnym ({gtin}).")
+    return reference.get("models", {}), barcodes
+
+
+MODELS, GAME_BARCODES = load_reference_catalog(os.getenv("REFERENCE_CATALOG_PATH"))
 
 
 def model_reference(code: str):
     row = MODELS.get("".join(c for c in code.upper() if c.isalnum()))
     if row is None:
         return None
-    model, title, kind, platform, url = row
+    model, title, kind, platform, url, *manufacturer = row
     return {
         "title": title,
         "kind": kind,
         "platform": platform,
-        "manufacturer": "Sony",
+        "manufacturer": manufacturer[0] if manufacturer else None,
         "model_code": model,
         "status": "exact",
         "source_ids": [1],

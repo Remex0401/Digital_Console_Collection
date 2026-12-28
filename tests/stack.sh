@@ -33,7 +33,7 @@ import os
 import httpx
 
 with httpx.Client(base_url="http://gateway:8080", trust_env=False) as client:
-    for url in ("/", "/wishlist", "/api/gallery", "/api/gallery?status=wishlist", "/cards.js", "/gallery.js", "/style.css"):
+    for url in ("/", "/wishlist", "/api/gallery", "/api/gallery?status=wishlist", "/cards.js", "/lang.js?v=1", "/gallery.js", "/style.css"):
         assert client.get(url).status_code == 200, url
     for url in ("/admin", "/app.js", "/api/collection", "/api/collection/covers/progress", "/api/drafts", "/api/backup.sqlite3", "/api/export.csv"):
         assert client.get(url).status_code == 401, url

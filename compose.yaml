@@ -6,6 +6,7 @@ services:
       - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
     environment:
       DATA_DIR: /data
+      REFERENCE_CATALOG_PATH: ${REFERENCE_CATALOG_PATH:-}
       SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
       OLLAMA_URL: ${OLLAMA_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3-vl:8b}

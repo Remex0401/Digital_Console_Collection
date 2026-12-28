@@ -30,6 +30,10 @@ htmlcov/
 
 # Personal collection, local reports, exports and release archives
 data/
+reference_catalog.json
+reference_cases.json
+/app/static/images/
+/guide/preview.png
 backups/
 *.sqlite*
 *.db
