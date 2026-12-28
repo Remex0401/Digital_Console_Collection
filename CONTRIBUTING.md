@@ -53,6 +53,10 @@ for script in app/static/*.js; do node --check "$script"; done
 
 On Linux, run `bash tests/stack.sh` with Docker Compose, OpenSSL, age and flock installed. The test creates a short-lived internal network and a separate volume. It checks anonymous and authenticated access, encrypts and decrypts a test backup and removes its own stack.
 
+## Standalone gallery demo
+
+Run `python tools/build_demo.py` after changing the gallery template, shared styles, fonts, translations or cards. The generator combines these assets with the fictional catalogue in `demo/preview.js`. Check the generated `demo/index.html` in a browser and publish only that file at the root of the Pages branch. The demo has no account or backend.
+
 ## Release checks
 
 Run `python tools/package.py` in a Git checkout. It writes `dist/GameVault-source.zip` from the working tree, including new files that pass the path checks. Review the file list and contents before distributing it. Packaging excludes Git history. Changing the visibility of an existing repository publishes its previous commits too.

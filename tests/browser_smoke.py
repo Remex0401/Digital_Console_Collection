@@ -13,6 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from app.db import Database
 from app.main import create_app
+from tools.build_demo import build
 
 
 @contextmanager
@@ -123,24 +124,39 @@ def exercise_demo(page):
         "request",
         lambda request: requests.append(request.url) if request.url.startswith(("http:", "https:")) else None,
     )
-    page.goto((Path(__file__).resolve().parents[1] / "demo" / "index.html").as_uri())
-    cards = page.locator("article:visible")
+    demo = Path(__file__).resolve().parents[1] / "demo" / "index.html"
+    assert demo.read_text(encoding="utf-8") == build(), "Rebuild the demo with python tools/build_demo.py"
+    page.goto(demo.as_uri())
+    cards = page.locator("article.item-card")
     expect(cards).to_have_count(3)
-    expect(page.locator("article svg")).to_have_count(3)
+    expect(page.locator(".thumbnail-loaded")).to_have_count(3)
     expect(page.locator("h1")).to_have_text("My collection")
-    page.fill("#search", "apex")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    assert 170 <= cards.first.bounding_box()["width"] <= 172
+    page.fill("#filter-query", "apex")
     expect(cards).to_have_count(1)
-    page.select_option("#platform", "PS4")
-    expect(page.locator("#empty")).to_be_visible()
-    page.fill("#search", "")
+    page.select_option("#filter-platform", "PS4")
+    expect(page.locator("#empty-state")).to_be_visible()
+    page.fill("#filter-query", "")
     expect(cards).to_have_count(1)
-    page.select_option("#language", "pl")
-    page.select_option("#theme", "dark")
-    expect(page.locator("#count")).to_have_text("Wyniki: 1 z 3")
+    page.click('[data-kind="console"]')
+    expect(page.locator("#empty-state")).to_be_visible()
+    page.click('[data-kind="game"]')
+    expect(cards).to_have_count(1)
+    page.select_option("#theme-select", "dark")
+    page.click('nav a[href="?view=wishlist"]')
+    expect(page.locator("h1")).to_have_text("Wishlist")
+    page.select_option("#language-select", "pl")
+    expect(page.locator("h1")).to_have_text("Lista życzeń")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
-    page.select_option("#platform", "")
-    page.set_viewport_size({"width": 360, "height": 760})
+    page.select_option("#filter-language", "lang:Polski")
+    expect(page.locator("#result-count")).to_have_text("Wyniki: 1 z 2")
+    expect(cards).to_have_count(1)
+    page.click('nav a[href="?view=collection"]')
+    expect(page.locator("h1")).to_have_text("Moja kolekcja")
+    page.set_viewport_size({"width": 390, "height": 844})
     expect(cards).to_have_count(3)
+    assert cards.first.bounding_box()["width"] == 178
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not requests, requests
 

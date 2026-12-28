@@ -6,7 +6,7 @@ GameVault uses **FastAPI, SQLite and plain JavaScript**. The interface supports 
 
 ## Preview the gallery
 
-Download [the standalone demo](demo/index.html) and open it in a browser. It includes three fictional games, original vector covers, search, a platform filter, language selection and themes. It works offline and never connects to a GameVault server.
+Download [the standalone demo](demo/index.html) and open it in a browser. It includes three fictional games, original vector covers, a sample wishlist, the gallery filters, language selection and themes. It works offline and never connects to a GameVault server.
 
 To host the demo on [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site), copy only the demo file to the root of a dedicated Pages branch or a new repository as `index.html`. In **Settings → Pages**, choose **Deploy from a branch**, select that branch and `/(root)`, then save. Keep private repository history and collection data out of the public repository.
 

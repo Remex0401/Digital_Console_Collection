@@ -14,11 +14,11 @@ ALLOWED = re.compile(
     r"|requirements(?:-dev)?\.txt|ruff\.toml"
     r"|(?:README|SECURITY|CONTRIBUTING|LICENSE)\.md|LICENSE"
     r"|\.github/(?:workflows/test|dependabot)\.yml|guide/[a-z-]+\.md"
-    r"|demo/index\.html"
+    r"|demo/(?:index\.html|preview\.js)"
     r"|app/[a-z_]+\.py"
     r"|app/static/(?:[a-z-]+\.(?:js|css|html)|favicon\.svg|fonts/(?:fonts\.css|OFL\.txt|[a-z0-9-]+\.woff2))"
     r"|deploy/(?:backup\.sh|gamevault-backup\.(?:service|timer)|compose\.auth\.yaml|nginx\.conf)"
-    r"|searxng/settings\.yml|tests/(?:[a-z_]+\.py|stack\.sh)|tools/package\.py)"
+    r"|searxng/settings\.yml|tests/(?:[a-z_]+\.py|stack\.sh)|tools/(?:package|build_demo)\.py)"
 )
 
 
