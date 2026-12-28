@@ -17,7 +17,7 @@ Na czas zabezpieczenia usługa została zatrzymana. Początkowo włączono Basic
 | GET `/api/drafts` i `/api/collection/1/photo` | 401 |
 | POST `/api/gallery` | 401 |
 | GET udostępnionej miniatury `/api/gallery/covers/{token}` | 200 |
-| PATCH `/api/collection/1/public-cover` | 401 |
+| POST `/api/collection/1/photo` | 401 |
 | GET `/api/backup.sqlite3` | 401 |
 | GET `/api/export.csv` | 401 |
 | GET `/api/collection` | 401 |
@@ -30,9 +30,9 @@ Pomiary wykonano przez publiczną domenę HTTPS z komputera roboczego. Próba z 
 
 Kolekcja i lista życzeń są widoczne bez hasła. Każde wydanie jest pokazane raz na danej liście. Stały adres `/wishlist` można skopiować przyciskiem w obu widokach listy życzeń. Osobne zapytanie i odpowiedź API ograniczają dane publiczne do tytułu, platformy, typu i adresu grafiki katalogowej lub udostępnionej miniatury. Każdy nowo dodany posiadany produkt także trafi do galerii. W nazwach i platformach nie umieszczać prywatnych informacji. Oznaczenie `noindex` jest sugestią dla wyszukiwarek. Każdy odwiedzający może skopiować dane galerii.
 
-Chrome na czystym profilu załadował 73 karty oraz link do panelu. Przy wdrożeniu opublikowano miniatury 28 sprawdzonych okładek gier. Zdjęcie kart AR, własne zdjęcia sprzętu, zestawów, szkiców oraz źródłowe pliki zdjęć pozostały prywatne. Lista życzeń była pusta. Na osobnej instancji sprawdzono wpis z miniaturą na liście życzeń.
+Chrome na czystym profilu załadował 73 karty oraz link do panelu. Przy pierwszym wdrożeniu publikacja wymagała osobnej decyzji dla każdej okładki gry. Zgodnie z aktualną decyzją właściciela zdjęcia zapisane przy wszystkich typach pozycji trafiają automatycznie do publicznego podglądu. Skan zapisany w szkicu pozostaje częścią panelu administracyjnego.
 
-Nowe własne zdjęcie gry wymaga kliknięcia **Udostępnij jako okładkę** w edycji egzemplarza. Publiczny plik JPEG ma do 480 pikseli na dłuższym boku. Po ukryciu, podmianie lub usunięciu zdjęcia stary adres przestaje działać. Odtworzenie starszej kopii bazy może przywrócić ówczesne publikacje. Przeszły wszystkie 84 testy lokalne, w tym testy zakresu danych, listy życzeń, wycofania publikacji i blokady udostępniania zdjęć sprzętu.
+Publiczny plik JPEG ma do 480 pikseli na dłuższym boku. Po podmianie lub usunięciu zdjęcia stary adres przestaje działać. Przy uruchomieniu aplikacja tworzy brakujące miniatury również po przywróceniu starszej kopii bazy. Przeszły wszystkie 84 testy lokalne, w tym testy zakresu danych, listy życzeń, zdjęć sprzętu i unieważnienia poprzednich adresów zdjęć.
 
 Przycisk **Zaloguj** prowadzi do `/admin`. Powrót przez **Podgląd publiczny** nie usuwa danych Basic Auth zapamiętanych przez przeglądarkę. Na współdzielonym komputerze używać okna prywatnego i zamknąć wszystkie prywatne okna po zakończeniu pracy.
 

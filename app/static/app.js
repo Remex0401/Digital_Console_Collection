@@ -1015,7 +1015,7 @@ async function lookup(online) {
 function setSaving(value) {
     saving = value;
     for (const id of ["save-item", "save-next", "delete-item", "copy-item", "cancel-editor", "close-editor",
-        "choose-own-photo", "toggle-public-cover", "remove-own-photo", "save-draft"]) $(id).disabled = value;
+        "choose-own-photo", "remove-own-photo", "save-draft"]) $(id).disabled = value;
 }
 
 async function confirmAssignment(candidate, result, gtin) {
@@ -1093,26 +1093,16 @@ function renderItemArt(detail) {
     const image = thumbnail({...detail.product, image_url: detail.image_url});
     $("item-art-preview").replaceChildren(image);
     $("remove-own-photo").hidden = !detail.has_photo;
-    const toggle = $("toggle-public-cover");
-    toggle.hidden = !detail.has_photo || detail.product.kind !== "game";
-    toggle.dataset.visible = String(detail.public_cover);
-    toggle.textContent = detail.public_cover ? "Ukryj okładkę" : "Udostępnij jako okładkę";
-    $("cover-privacy").textContent = detail.public_cover
-        ? "Miniatura tego zdjęcia jest publiczna. Po zmianie zdjęcia udostępnij je ponownie."
-        : "Własne zdjęcie jest prywatne. W publicznym widoku używamy dostępnej grafiki katalogowej.";
     $("find-cover").hidden = detail.product.kind !== "game" || !detail.igdb_available;
 }
 
-async function updateOwnPhoto(file, visible) {
+async function updateOwnPhoto(file) {
     if (editingId === null || saving) return;
     const body = file ? new FormData() : undefined;
     if (file) body.append("image", file);
     setSaving(true);
     try {
-        const path = `/api/collection/${editingId}`;
-        const detail = visible === undefined
-            ? await api(`${path}/photo`, {method: file ? "POST" : "DELETE", body})
-            : await api(`${path}/public-cover`, {method: "PATCH", body: {visible}});
+        const detail = await api(`/api/collection/${editingId}/photo`, {method: file ? "POST" : "DELETE", body});
         renderItemArt(detail);
         await loadCollection();
     } catch (error) {
@@ -1279,9 +1269,6 @@ $("own-item").addEventListener("click", () => {
     form.elements.namedItem("purchase_date").focus();
 });
 $("choose-own-photo").addEventListener("click", () => $("own-photo-input").click());
-$("toggle-public-cover").addEventListener("click", event => {
-    updateOwnPhoto(null, event.currentTarget.dataset.visible !== "true");
-});
 $("own-photo-input").addEventListener("change", event => {
     const file = event.target.files[0];
     if (file) updateOwnPhoto(file);

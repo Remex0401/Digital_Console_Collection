@@ -2,6 +2,7 @@
 
 import re
 import sqlite3
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -80,11 +81,6 @@ AFTER UPDATE OF jpeg ON item_photos BEGIN
     DELETE FROM public_covers WHERE item_id=NEW.item_id;
 END;
 
-CREATE TRIGGER IF NOT EXISTS unpublish_reclassified_game
-AFTER UPDATE OF kind ON products WHEN NEW.kind <> 'game' BEGIN
-    DELETE FROM public_covers WHERE item_id IN (SELECT id FROM collection WHERE product_id=NEW.id);
-END;
-
 CREATE TABLE IF NOT EXISTS drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     gtin TEXT NOT NULL,
@@ -150,6 +146,7 @@ class Database:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.executescript(SCHEMA)
             connection.execute("BEGIN IMMEDIATE")
+            connection.execute("DROP TRIGGER IF EXISTS unpublish_reclassified_game")
             columns = {row["name"] for row in connection.execute("PRAGMA table_info(collection)")}
             for column in ("from_bundle", "manual_not_applicable"):
                 if column not in columns:
@@ -218,13 +215,9 @@ class Database:
             product = connection.execute("SELECT * FROM products WHERE id=?", (product_id,)).fetchone()
             identifiers = connection.execute("SELECT * FROM identifiers WHERE product_id=? ORDER BY id", (product_id,)).fetchall()
             sources = connection.execute("SELECT * FROM sources WHERE product_id=? ORDER BY id", (product_id,)).fetchall()
-            photo = connection.execute(
-                "SELECT token FROM item_photos LEFT JOIN public_covers USING(item_id) WHERE item_id=?",
-                (item_id,),
-            ).fetchone()
+            photo = connection.execute("SELECT 1 FROM item_photos WHERE item_id=?", (item_id,)).fetchone()
             return {"item": dict(item), "product": dict(product), "identifiers": [dict(row) for row in identifiers],
-                    "sources": [dict(row) for row in sources], "has_photo": photo is not None,
-                    "public_cover": bool(photo and photo["token"] and product["kind"] == "game")}
+                    "sources": [dict(row) for row in sources], "has_photo": photo is not None}
 
     @staticmethod
     def _check_gtin(connection, product_id, canonical, replace_ids=()):
@@ -267,13 +260,17 @@ class Database:
                 (product_id, normalize_gtin(gtin)),
             ).rowcount > 0
 
-    def save_photo(self, item_id, jpeg):
+    def save_photo(self, item_id: int, jpeg: bytes, preview: bytes) -> None:
         with self.connect() as connection:
-            if jpeg is None:
-                return connection.execute("DELETE FROM item_photos WHERE item_id=?", (item_id,)).rowcount > 0
-            connection.execute("INSERT INTO item_photos VALUES (?,?) ON CONFLICT(item_id) DO UPDATE SET jpeg=excluded.jpeg",
-                               (item_id, jpeg))
-            return True
+            connection.execute(
+                """INSERT INTO item_photos(item_id, jpeg) VALUES (?, ?)
+                   ON CONFLICT(item_id) DO UPDATE SET jpeg=excluded.jpeg""", (item_id, jpeg)
+            )
+            connection.execute("INSERT INTO public_covers(item_id, preview) VALUES (?, ?)", (item_id, preview))
+
+    def delete_photo(self, item_id: int) -> None:
+        with self.connect() as connection:
+            connection.execute("DELETE FROM item_photos WHERE item_id=?", (item_id,))
 
     def get_photo(self, item_id):
         with self.connect() as connection:
@@ -309,24 +306,23 @@ class Database:
         with self.connect() as connection:
             return connection.execute("DELETE FROM drafts WHERE id=?", (draft_id,)).rowcount > 0
 
-    def set_public_cover(self, item_id: int, photo: bytes | None, preview: bytes | None):
+    def backfill_photo_previews(self, make_preview: Callable[[bytes], bytes]) -> None:
+        """Publish previews for photos saved before automatic publishing."""
         with self.connect() as connection:
-            if preview is None:
-                connection.execute("DELETE FROM public_covers WHERE item_id=?", (item_id,))
-                return True
-            return connection.execute(
-                """INSERT INTO public_covers(item_id,preview)
-                   SELECT f.item_id, ? FROM item_photos f JOIN collection c ON c.id=f.item_id
-                   JOIN products p ON p.id=c.product_id WHERE f.item_id=? AND p.kind='game' AND f.jpeg=?
-                   ON CONFLICT(item_id) DO UPDATE SET preview=excluded.preview""", (preview, item_id, photo)
-            ).rowcount == 1
+            connection.execute("BEGIN IMMEDIATE")
+            missing = connection.execute(
+                """SELECT f.item_id, f.jpeg FROM item_photos f
+                   WHERE NOT EXISTS (SELECT 1 FROM public_covers pc WHERE pc.item_id=f.item_id)"""
+            )
+            connection.executemany("INSERT INTO public_covers(item_id, preview) VALUES (?, ?)",
+                                   ((item_id, make_preview(jpeg)) for item_id, jpeg in missing))
 
-    def public_cover(self, token: str):
+    def photo_preview(self, token: str):
         with self.connect() as connection:
             row = connection.execute(
                 """SELECT pc.preview FROM public_covers pc
-                   JOIN collection c ON c.id=pc.item_id JOIN products p ON p.id=c.product_id
-                   WHERE pc.token=? AND p.kind='game' AND c.status IN ('owned','wishlist')""", (token,)
+                   JOIN collection c ON c.id=pc.item_id
+                   WHERE pc.token=? AND c.status IN ('owned','wishlist')""", (token,)
             ).fetchone()
             return row[0] if row else None
 
@@ -334,9 +330,9 @@ class Database:
         """One card per release in the requested public list."""
         with self.connect() as connection:
             return [dict(row) for row in connection.execute(
-                """SELECT p.title, p.platform, p.kind, p.cover_path, p.model_code, min(pc.token) AS cover_token
+                """SELECT p.title, p.platform, p.kind, p.cover_path, p.model_code, min(pc.token) AS photo_token
                    FROM products p JOIN collection c ON c.product_id=p.id
-                   LEFT JOIN public_covers pc ON pc.item_id=c.id AND p.kind='game'
+                   LEFT JOIN public_covers pc ON pc.item_id=c.id
                    WHERE c.status=? GROUP BY p.id
                    ORDER BY casefold(p.title), p.platform, p.id""", (status,)
             )]

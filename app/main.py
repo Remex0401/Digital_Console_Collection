@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
-from fastapi import Body, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -30,6 +30,7 @@ from .vision import MAX_IMAGE_BYTES, MAX_IMAGES, MAX_UPLOAD_BYTES, ImageInputErr
 
 
 STATIC_DIR = Path(__file__).parent / "static"
+PUBLIC_PHOTO_EDGE = 480
 
 
 def csv_cell(value):
@@ -44,6 +45,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         directory = Path(data_dir or os.environ.get("DATA_DIR", "data"))
         app.state.db = Database(directory / "gamevault.sqlite3")
+        app.state.db.backfill_photo_previews(lambda jpeg: jpeg_preview(open_photo(jpeg), PUBLIC_PHOTO_EDGE))
         app.state.pricecharting = PriceCharting(os.getenv("PRICECHARTING_API_TOKEN", ""))
         yield
 
@@ -113,16 +115,16 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
         # Never pass a product or copy dictionary through to anonymous clients.
         return [
             {"title": release["title"], "platform": release["platform"], "kind": release["kind"],
-             "image_url": (f"/api/gallery/covers/{release['cover_token']}" if release["cover_token"]
+             "image_url": (f"/api/gallery/covers/{release['photo_token']}" if release["photo_token"]
                            else product_artwork(release)["image_url"])}
             for release in database().public_releases(status)
         ]
 
     @app.get("/api/gallery/covers/{token}")
-    def gallery_cover(token: str):
-        jpeg = database().public_cover(token)
+    def gallery_photo(token: str):
+        jpeg = database().photo_preview(token)
         if jpeg is None:
-            raise HTTPException(404, "Brak publicznej okładki.")
+            raise HTTPException(404, "Brak publicznego zdjęcia.")
         return Response(jpeg, media_type="image/jpeg")
 
     @app.get("/api/health")
@@ -165,8 +167,10 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
     @app.post("/api/collection/{item_id}/photo")
     def save_photo(item_id: int, image: Annotated[UploadFile, File()]):
         try:
-            jpeg = jpeg_preview(open_photo(image.file.read(MAX_IMAGE_BYTES + 1)), 960)
-            database().save_photo(item_id, jpeg)
+            photo = open_photo(image.file.read(MAX_IMAGE_BYTES + 1))
+            jpeg = jpeg_preview(photo, 960)
+            preview = jpeg_preview(photo, PUBLIC_PHOTO_EDGE)
+            database().save_photo(item_id, jpeg, preview)
         except ImageInputError as error:
             raise HTTPException(422, str(error)) from error
         except sqlite3.IntegrityError as error:
@@ -177,17 +181,7 @@ def create_app(data_dir: str | Path | None = None) -> FastAPI:
 
     @app.delete("/api/collection/{item_id}/photo")
     def remove_photo(item_id: int):
-        database().save_photo(item_id, None)
-        return item_or_404(item_id)
-
-    @app.patch("/api/collection/{item_id}/public-cover")
-    def share_cover(item_id: int, visible: Annotated[bool, Body(embed=True)]):
-        photo = database().get_photo(item_id) if visible else None
-        if visible and not photo:
-            raise HTTPException(404, "Brak własnego zdjęcia.")
-        preview = jpeg_preview(open_photo(photo), 480) if visible else None
-        if not database().set_public_cover(item_id, photo, preview):
-            raise HTTPException(422, "Wybierz zdjęcie gry, aby udostępnić okładkę.")
+        database().delete_photo(item_id)
         return item_or_404(item_id)
 
     @app.get("/api/drafts")
